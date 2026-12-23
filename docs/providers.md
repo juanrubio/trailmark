@@ -95,6 +95,27 @@ Verified on 2026-12-23 against the local store and `agy --help`.
   native CLI fork, and provider memory-store browsing (Antigravity uses
   workspace rules files rather than a separate memory store).
 
+## Injected user text
+
+The tools record some of their own text as user messages. It stays in
+the transcript and search, but is never used as the session purpose or
+the latest exchange. Recognized forms, matched case-insensitively at
+the start of the message:
+
+- Whole tags: `<system-reminder>`, `<command-name>`,
+  `<command-message>`, `<local-command-caveat>`,
+  `<local-command-stdout>`, `<local-command-stderr>`,
+  `<environment_context>`, `<instructions>`, `<user_instructions>`,
+  `<turn_aborted>`, `<recommended_plugins>`, `<task-notification>`
+- Phrases: `This session is being continued from a previous
+  conversation that ran out of context`, `# AGENTS.md instructions`,
+  `AGENTS.md instructions`, `Caveat: the messages below`
+- Entire message: `[Request interrupted by user]`,
+  `[Request interrupted by user for tool use]`
+
+Any other text counts as the user's own, including text that starts
+with `<`. The list is shared by all providers.
+
 ## Memory stores (observed 2026-10-16)
 
 The Memories view (`m`) reads these layouts read-only. They are
