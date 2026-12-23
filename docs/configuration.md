@@ -63,6 +63,18 @@ Trailmark's environment points at a different home, for example:
 cd -- /work/project && CODEX_HOME=/data/codex codex resume <id>
 ```
 
+The exception is a Claude Code session in the default home while the
+variable points elsewhere. Claude Code keeps its state (including MCP
+servers and project settings) in `~/.claude.json` when
+`CLAUDE_CONFIG_DIR` is unset, but in `~/.claude/.claude.json` when it
+is set to `~/.claude`, so the variable is cleared rather than set:
+
+```sh
+cd -- /work/project && env -u CLAUDE_CONFIG_DIR claude --resume <id>
+```
+
+`env -u` is not part of POSIX, but GNU, BSD, and macOS all provide it.
+
 Resume and Fork use all three cases; for the third, the sheet also says
 that the command uses the settings, hooks, and MCP servers in that
 directory. Clean session needs no history, so it uses only the first

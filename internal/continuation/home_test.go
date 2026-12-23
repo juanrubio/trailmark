@@ -44,7 +44,8 @@ func TestHomeEnv(t *testing.T) {
 		{"codex root for another provider", codex, altSessions, "", root(claude, altSessions), "", "", ""},
 		{"claude default home", claude, def(".claude/projects/-work-p"), "", nil, "", "", ""},
 		{"claude environment home", claude, altProject, alt, nil, claudeQuoted, "", claudeQuoted},
-		{"claude default home, variable elsewhere", claude, def(".claude/projects/-work-p"), alt, nil, "CLAUDE_CONFIG_DIR=" + continuation.ShellQuote(def(".claude")), "", "CLAUDE_CONFIG_DIR=" + continuation.ShellQuote(def(".claude"))},
+		{"claude default home, variable elsewhere", claude, def(".claude/projects/-work-p"), alt, nil, "env -u CLAUDE_CONFIG_DIR", "", "env -u CLAUDE_CONFIG_DIR"},
+		{"claude default home, variable agrees", claude, def(".claude/projects/-work-p"), def(".claude"), nil, "", "", ""},
 		{"claude configured root", claude, altProject, "", root(claude, filepath.Join(alt, "projects")), claudeQuoted, alt, ""},
 		{"claude nested under a broad root", claude, filepath.Join(archive, "x", "projects", "-work-p"), "", root(claude, archive), "", "", ""},
 		{"agy", model.ProviderAgy, altSessions, alt, root(model.ProviderAgy, altSessions), "", "", ""},
@@ -120,5 +121,17 @@ func TestPreparePrefixesProviderHome(t *testing.T) {
 	p := continuation.Prepare(continuation.Resume, capCodex, model.ProviderCodex, "id-1", "/work/x", "Task", "")
 	if p.Command != "cd -- /work/x && codex resume id-1" {
 		t.Errorf("empty prefix changed the command: %q", p.Command)
+	}
+}
+
+func TestPrepareClearsClaudeVariableForTheDefaultHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	capClaude := model.Capability{Provider: model.ProviderClaudeCode, ResumeTemplate: "claude --resume {id}", CleanTemplate: "claude"}
+	env, _ := continuation.HomeEnv(continuation.Resume, model.ProviderClaudeCode, filepath.Join(home, ".claude", "projects", "-work-x"), nil)
+	p := continuation.Prepare(continuation.Resume, capClaude, model.ProviderClaudeCode, "id-1", "/work/x", "Task", env)
+	if want := "cd -- /work/x && env -u CLAUDE_CONFIG_DIR claude --resume id-1"; p.Command != want {
+		t.Errorf("command = %q, want %q", p.Command, want)
 	}
 }
