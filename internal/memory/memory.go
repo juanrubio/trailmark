@@ -181,6 +181,7 @@ func Load(ctx context.Context, opts Options) (*Catalog, error) {
 	dedupeDocuments(cat)
 	resolveReferences(cat, opts)
 	applyCodexConsolidatedProjects(cat, opts)
+	applyCodexRawProjects(cat)
 	applyProjectExclusions(cat, opts)
 	// Recount documents and entries per source after dedupe and
 	// per-entry exclusions.

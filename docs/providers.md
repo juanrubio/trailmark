@@ -209,7 +209,10 @@ written, and no git command is run against a memory store.
 - **`memory_summary.md`** is the *overview*: split at H2, labelled
   global rather than assigned to one project.
 - **`raw_memories.md`** is *raw*: split at `## Thread` headings, with
-  the thread ID read from the heading's backticks.
+  the thread ID read from the heading's backticks. A section takes the
+  recorded cwd of the rollout summaries with exactly that thread ID in
+  the same memory root (evidence `rollout-header`); if they disagree,
+  or there is none, it stays Unknown.
 - **`rollout_summaries/*.md`** are *supporting*: a leading
   `key: value` header (`thread_id`, `updated_at`, `rollout_path`,
   `cwd`) is parsed before the first heading; the recorded cwd is the
