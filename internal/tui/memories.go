@@ -456,20 +456,23 @@ func (m *appModel) onMemoriesEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			trimLastRune(&st.searchQuery)
 		}
 	default:
-		if msg.Text == "" {
-			return m, nil
-		}
-		if st.editing == "filter" {
-			st.filterText += msg.Text
-			st.sel = 0
-			st.detailScroll = 0
-			st.recomputeMatches()
-			st.clampSel()
-		} else {
-			st.searchQuery += msg.Text
-		}
+		m.insertText(msg.Text)
 	}
 	return m, nil
+}
+
+// insertText appends typed or pasted text to the active memory input.
+func (st *memoriesState) insertText(text string) {
+	switch st.editing {
+	case "filter":
+		st.filterText += text
+		st.sel = 0
+		st.detailScroll = 0
+		st.recomputeMatches()
+		st.clampSel()
+	case "search":
+		st.searchQuery += text
+	}
 }
 
 func trimLastRune(s *string) bool {
