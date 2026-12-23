@@ -168,12 +168,14 @@ type appModel struct {
 	notice                 string
 	failedRoots            []string
 
+	copySeq     int  // identifies the latest copy
+	copying     bool // its result is still to come
 	sheet       *continuation.Prepared
-	sheetState  string // "", "copied", "failed"
+	sheetState  string // "", "copying", "copied", "failed"
 	copyItems   []copyItem
 	copyCursor  int
 	copyPreview *copyItem
-	copyState   string // "", "copied", "failed"
+	copyState   string // "", "copying", "copied", "failed"
 	copyScroll  int
 	copyReturn  string // "menu" or "transcript"
 	sheetScroll int

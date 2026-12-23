@@ -508,7 +508,7 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		st.notice = ""
 		return m, m.loadMemoriesCmd()
 	case "c":
-		m.copySelectedMemory()
+		return m, m.copySelectedMemory()
 	case "o":
 		m.openMemoryReference()
 	case "i":
@@ -643,22 +643,31 @@ func (m *appModel) memMatchStep(delta int) {
 
 // copySelectedMemory copies only on the explicit c key, never on
 // selection, and always appends the source provenance.
-func (m *appModel) copySelectedMemory() {
+func (m *appModel) copySelectedMemory() tea.Cmd {
 	st := m.mem
 	e, ok := st.selectedEntry()
 	if !ok {
-		return
+		return nil
 	}
 	if m.deps.copier == nil {
 		st.notice = "Copy failed: the clipboard is unavailable."
-		return
+		return nil
 	}
-	payload := e.Text + "\n\nSource: " + e.Path + ":" + itoa(e.StartLine)
-	if err := m.deps.copier.Copy(payload); err != nil {
-		st.notice = "Copy failed: the clipboard is unavailable."
-		return
-	}
-	st.notice = "Copied memory text with its source reference."
+	st.notice = ""
+	return m.startCopy(pendingCopy{
+		text: e.Text + "\n\nSource: " + e.Path + ":" + itoa(e.StartLine),
+		current: func() bool {
+			shown, ok := st.selectedEntry()
+			return m.mem == st && st.open && ok && shown.ID == e.ID
+		},
+		done: func(err error) tea.Cmd {
+			st.notice = "Copied memory text with its source reference."
+			if err != nil {
+				st.notice = "Copy failed: the clipboard is unavailable."
+			}
+			return nil
+		},
+	})
 }
 
 // memRefAction is one openable reference of the selected entry: a
