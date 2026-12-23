@@ -15,6 +15,10 @@ import (
 
 // Update handles window, key, and background-scan messages.
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		m.interacted = m.interacted || len(m.sessions) > 0
+	}
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
 		m.lightTheme = !msg.IsDark()
@@ -51,64 +55,10 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.initialTick()
 	case scanDoneMsg:
-		if msg.id == 0 {
-			m.scanFinished = true
-		}
-		m.scansRunning = max(0, m.scansRunning-1)
-		refreshRequested := m.refreshRequested
-		m.refreshRequested = false
-		if m.initialIndexing && msg.id == m.initialScanID {
-			m.applyScanID = 0
-			m.applyNextScan = false
-			m.scanFinished = true
-			m.initialIndexing = false
-			m.failedRoots = msg.failedRoots
-			m.adoptFirstSessions(msg.sessions)
-			m.notice = ""
-			switch {
-			case errors.Is(msg.err, context.Canceled):
-				m.notice = "Indexing canceled; showing sessions already indexed."
-			case msg.err != nil:
-				m.notice = "Initial indexing failed; showing available sessions. Open Settings (,) to check sources."
-			case len(msg.failedRoots) > 0:
-				m.notice = "Some sources could not be read. Open Settings (,) to check sources."
-			}
-			return m, nil
-		}
-		m.failedRoots = msg.failedRoots
-		if msg.id != 0 && msg.id == m.applyScanID {
-			m.applyScanID = 0
-			m.applyNextScan = false
-			if msg.err != nil {
-				m.notice = "Rescan failed; showing the cached index."
-				return m, nil
-			}
-			m.applySessions(msg.sessions)
-			m.pending, m.hasPending = nil, false
-			m.reloadSettings()
-			return m, nil
-		}
-		if msg.err != nil {
-			m.notice = "Background refresh failed; showing the cached index."
-			return m, nil
-		}
-		if len(m.sessions) == 0 {
-			// First scan on an empty index: nothing to protect yet,
-			// so discovered cards appear immediately.
-			m.adoptFirstSessions(msg.sessions)
-			return m, nil
-		}
-		m.removeAbsentSessions(msg.sessions)
-		m.refreshScannedDetail()
-		if sessionsSignature(msg.sessions) != sessionsSignature(m.sessions) {
-			m.pending = msg.sessions
-			m.hasPending = true
-		} else {
-			m.pending, m.hasPending = nil, false
-		}
-		if refreshRequested {
-			m.finishRefresh()
-		}
+		m.onScanDone(msg)
+		return m, m.resolvePathsCmd(m.sessions, msg.sessions)
+	case pathsResolvedMsg:
+		m.onPathsResolved(msg)
 		return m, nil
 	case memoriesLoadedMsg:
 		m.onMemoriesLoaded(msg)
@@ -120,6 +70,68 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, nil
+}
+
+// onScanDone applies or parks the result of a finished scan.
+func (m *appModel) onScanDone(msg scanDoneMsg) {
+	if msg.id == 0 {
+		m.scanFinished = true
+	}
+	m.scansRunning = max(0, m.scansRunning-1)
+	refreshRequested := m.refreshRequested
+	m.refreshRequested = false
+	if m.initialIndexing && msg.id == m.initialScanID {
+		m.applyScanID = 0
+		m.applyNextScan = false
+		m.scanFinished = true
+		m.initialIndexing = false
+		m.failedRoots = msg.failedRoots
+		m.adoptFirstSessions(msg.sessions)
+		m.notice = ""
+		switch {
+		case errors.Is(msg.err, context.Canceled):
+			m.notice = "Indexing canceled; showing sessions already indexed."
+		case msg.err != nil:
+			m.notice = "Initial indexing failed; showing available sessions. Open Settings (,) to check sources."
+		case len(msg.failedRoots) > 0:
+			m.notice = "Some sources could not be read. Open Settings (,) to check sources."
+		}
+		return
+	}
+	m.failedRoots = msg.failedRoots
+	if msg.id != 0 && msg.id == m.applyScanID {
+		m.applyScanID = 0
+		m.applyNextScan = false
+		if msg.err != nil {
+			m.notice = "Rescan failed; showing the cached index."
+			return
+		}
+		m.applySessions(msg.sessions)
+		m.pending, m.hasPending = nil, false
+		m.reloadSettings()
+		return
+	}
+	if msg.err != nil {
+		m.notice = "Background refresh failed; showing the cached index."
+		return
+	}
+	if len(m.sessions) == 0 {
+		// First scan on an empty index: nothing to protect yet,
+		// so discovered cards appear immediately.
+		m.adoptFirstSessions(msg.sessions)
+		return
+	}
+	m.removeAbsentSessions(msg.sessions)
+	m.refreshScannedDetail()
+	if sessionsSignature(msg.sessions) != sessionsSignature(m.sessions) {
+		m.pending = msg.sessions
+		m.hasPending = true
+	} else {
+		m.pending, m.hasPending = nil, false
+	}
+	if refreshRequested {
+		m.finishRefresh()
+	}
 }
 
 func sessionsSignature(sessions []index.SessionRow) string {
@@ -626,6 +638,9 @@ type selectorOption struct {
 	// Set for project rows only.
 	name, path string
 	count      int
+	value      string
+	sub        bool // a directory or worktree below a repository
+	context    bool // shown only to place a matching row below it
 }
 
 func (m *appModel) openSelector(kind selectorKind) {

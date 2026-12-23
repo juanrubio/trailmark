@@ -138,7 +138,14 @@ type appModel struct {
 	filterSelPrev          int
 	projectRoot            string
 	projectRootSet         bool
-	sel                    int // index into cards()
+	launch                 pathInfo // the launch directory's repository
+	realHome               string   // home with symlinks resolved
+	paths                  map[string]pathInfo
+	repos                  map[string]string // common directory -> main root
+	pathsGen, pathsApplied int
+	interacted             bool   // input arrived while sessions were listed
+	autoProject            string // the scope the launch default chose
+	sel                    int    // index into cards()
 	expanded               map[string]bool
 	detail                 *index.Overview
 	detailFor              string
@@ -182,7 +189,12 @@ func newModel(ctx context.Context, deps dataDeps, scanCmd tea.Cmd, launchDir, ho
 		sessions:   sessions,
 		windowDays: 7,
 		expanded:   map[string]bool{},
+		paths:      map[string]pathInfo{},
 	}
+	if home != "" {
+		m.realHome = config.Canonical(home)
+	}
+	m.currentProjectRoot()
 	if store, ok := deps.settings.(themeStore); ok {
 		m.themeName = store.Theme()
 	}
@@ -219,7 +231,7 @@ func (m *appModel) Init() tea.Cmd {
 	if m.chooseIndexingScope {
 		return tea.RequestBackgroundColor
 	}
-	return tea.Batch(tea.RequestBackgroundColor, m.scanCmd, m.initialTick())
+	return tea.Batch(tea.RequestBackgroundColor, m.scanCmd, m.initialTick(), m.resolvePathsCmd(m.sessions))
 }
 
 // providerLabel renders the supporting provider name.
@@ -260,9 +272,11 @@ func (m *appModel) projectLabel() string {
 		return "All projects"
 	case "current":
 		return "Current project"
-	default:
-		return projectName(m.project)
 	}
+	if _, ok := strings.CutPrefix(m.project, repoScope); ok {
+		return oneLine(repoName(m.projectPath()))
+	}
+	return projectName(m.projectPath())
 }
 
 // projectName derives a short project label from a cwd.
