@@ -58,7 +58,7 @@ func (m *appModel) inProject(s index.SessionRow) bool {
 	case "":
 		return true
 	case "current":
-		return relatedDir(s.CWD, m.currentProjectRoot())
+		return withinDir(s.CWD, m.currentProjectRoot())
 	default:
 		return s.CWD == m.project
 	}
@@ -87,12 +87,14 @@ func (m *appModel) currentProjectRoot() string {
 	return m.projectRoot
 }
 
-// relatedDir reports whether two directories are the same or nested.
-func relatedDir(a, b string) bool {
-	if a == "" || b == "" {
+// withinDir reports whether dir is root or lies inside it. Parent
+// directories of root do not match.
+func withinDir(dir, root string) bool {
+	if dir == "" || root == "" {
 		return false
 	}
-	return a == b || strings.HasPrefix(a, b+string(filepath.Separator)) || strings.HasPrefix(b, a+string(filepath.Separator))
+	sep := string(filepath.Separator)
+	return dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, sep)+sep)
 }
 
 func matchesText(s index.SessionRow, q string) bool {
@@ -268,7 +270,7 @@ func (m *appModel) applyLaunchProjectDefault() {
 		return
 	}
 	for _, row := range m.sessions {
-		if relatedDir(row.CWD, m.currentProjectRoot()) {
+		if withinDir(row.CWD, m.currentProjectRoot()) {
 			m.project = "current"
 			return
 		}

@@ -217,3 +217,35 @@ func TestManualTimeSurvivesAppliedRefresh(t *testing.T) {
 		t.Fatal("applied refresh overrode explicit empty seven-day scope")
 	}
 }
+
+func TestCurrentProjectExcludesParentDirectories(t *testing.T) {
+	gitRoot := t.TempDir()
+	sub := filepath.Join(gitRoot, "sub")
+	for _, dir := range []string{filepath.Join(gitRoot, ".git"), sub} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	when := time.Now()
+	rows := []index.SessionRow{
+		{SourcePath: "/fictional/root", ID: "root", CWD: gitRoot, LastActivity: &when},
+		{SourcePath: "/fictional/nested", ID: "nested", CWD: sub, LastActivity: &when},
+		{SourcePath: "/fictional/parent", ID: "parent", CWD: filepath.Dir(gitRoot), LastActivity: &when},
+		{SourcePath: "/fictional/sibling", ID: "sibling", CWD: gitRoot + "-sibling", LastActivity: &when},
+	}
+	for _, launch := range []string{gitRoot, sub} {
+		m := newModel(context.Background(), dataDeps{}, nil, launch, "/fictional", rows)
+		var ids []string
+		for _, row := range m.visibleSessions() {
+			ids = append(ids, row.ID)
+		}
+		if got := strings.Join(ids, ","); m.project != "current" || got != "root,nested" {
+			t.Errorf("launch in %s: project=%q visible=%s, want root,nested", launch, m.project, got)
+		}
+	}
+	// A parent session alone does not make the directory below it a project.
+	m := newModel(context.Background(), dataDeps{}, nil, gitRoot, "/fictional", rows[2:3])
+	if m.project != "" {
+		t.Errorf("parent-only sessions selected project %q", m.project)
+	}
+}
