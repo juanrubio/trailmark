@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/juanrubio/trailmark/internal/adapter/agy"
 	"github.com/juanrubio/trailmark/internal/adapter/claudecode"
 	"github.com/juanrubio/trailmark/internal/adapter/codex"
 	"github.com/juanrubio/trailmark/internal/clipboard"
@@ -126,6 +127,7 @@ func Run(ctx context.Context, deps Deps) error {
 		caps: map[model.Provider]model.Capability{
 			model.ProviderClaudeCode: claudecode.Adapter{}.Capability(),
 			model.ProviderCodex:      codex.Adapter{}.Capability(),
+			model.ProviderAgy:        agy.Adapter{}.Capability(),
 		},
 		copier:         clipboard.System{},
 		snapshotConfig: snapshotConfig,
@@ -233,7 +235,7 @@ func (b *settingsBackend) AddRoot(provider model.Provider, path string) error {
 	if b.cfg == nil {
 		return fmt.Errorf("configuration unavailable")
 	}
-	if provider != model.ProviderClaudeCode && provider != model.ProviderCodex {
+	if provider != model.ProviderClaudeCode && provider != model.ProviderCodex && provider != model.ProviderAgy {
 		return fmt.Errorf("unknown provider %q", provider)
 	}
 	abs, err := absolutizePath(path)

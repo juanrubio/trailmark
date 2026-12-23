@@ -96,7 +96,7 @@ func relatedDir(a, b string) bool {
 }
 
 func matchesText(s index.SessionRow, q string) bool {
-	hay := strings.ToLower(s.Purpose + "\n" + s.Title + "\n" + s.CWD + "\n" + providerLabel(s.Provider))
+	hay := strings.ToLower(s.Purpose + "\n" + s.Title + "\n" + s.CWD + "\n" + providerLabel(s.Provider) + "\n" + string(s.Provider))
 	return strings.Contains(hay, strings.ToLower(q))
 }
 

@@ -654,7 +654,7 @@ func (m *appModel) selectorOptions() []selectorOption {
 		for _, opt := range []struct {
 			label string
 			p     model.Provider
-		}{{"All harnesses", ""}, {"Codex", model.ProviderCodex}, {"Claude Code", model.ProviderClaudeCode}} {
+		}{{"All harnesses", ""}, {"Codex", model.ProviderCodex}, {"Claude Code", model.ProviderClaudeCode}, {"Antigravity", model.ProviderAgy}} {
 			opt := opt
 			label := opt.label
 			if opt.p != "" {

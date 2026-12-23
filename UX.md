@@ -51,7 +51,7 @@ Offer Today, 3 days, 7 days, 30 days, and All time in the time selector (`w`). T
 
 ### Harness filtering
 
-The header includes a **Harness** selector alongside time and project. Press `h` or select the control to choose **All harnesses**, **Codex**, or **Claude Code**. Show per-harness session counts within the selected time/project scope. Harness refers to the coding tool that created a session, rather than its model or a child-agent role.
+The header includes a **Harness** selector alongside time and project. Press `h` or select the control to choose **All harnesses**, **Codex**, **Claude Code**, or **Antigravity**. Show per-harness session counts within the selected time/project scope. Harness refers to the coding tool that created a session, rather than its model or a child-agent role.
 
 The active selection remains visible in the header and combines with existing time, project, and text filters. Opening a session or returning from its transcript preserves the selection. Cross-session content search uses the same harness scope. **All harnesses** clears only this filter; a zero-result combination explains which filters are active and lets the user adjust them.
 
@@ -191,7 +191,7 @@ Show only relevant keys in each view, with full help available through `?`. A fo
 | Esc | Close input/sheet, then return from overview to list. | Return to the originating overview/results with state preserved. |
 | `p` | Project selector, including All projects and Current project. | Available through help/menu if needed. |
 | `w` | Time-window selector. | Scope selector in cross-session results. |
-| `h` | Harness selector: All harnesses, Codex, Claude Code. | Harness scope in cross-session results. |
+| `h` | Harness selector: All harnesses, Codex, Claude Code, Antigravity. | Harness scope in cross-session results. |
 | `/` | List: filter visible purpose/project/path/provider labels. Focused overview: find within its details. | Search within the open transcript. |
 | `s` | Enter explicit cross-session content search. | Edit the cross-session content query in results. |
 | `t` | Open the selected session's transcript. | Return path is Esc. |

@@ -53,11 +53,11 @@ func testModel(t *testing.T) *appModel {
 	m := newModel(context.Background(), dataDeps{overview: fixtureOverview, page: fixturePage, around: fixtureAround, inSession: fixtureInSession, content: fixtureContent, caps: testCaps(), copier: &fakeClipboard{}}, nil, "/home/dev/repos/trailmark", "/home/dev", fixtureSessions())
 	// Fixtures model an All-projects launch; launch-scope
 	// defaulting has dedicated coverage in automatic_window_test.go.
+	m.now = func() time.Time { return testNow }
 	m.project = ""
 	m.chooseAutomaticWindow()
 	m.clampSelection()
 	m.refreshDetail()
-	m.now = func() time.Time { return testNow }
 	m.width, m.height = 120, 40
 	return m
 }
@@ -866,5 +866,62 @@ func TestSettingsExclusionRequiresConfirmation(t *testing.T) {
 	send(m, "y")
 	if len(fake.exclusions) != 1 {
 		t.Error("confirmed exclusion must apply")
+	}
+}
+
+func TestAgyHarnessFilterAndSettingsCycle(t *testing.T) {
+	m := testModel(t)
+	m.sessions = append(m.sessions, index.SessionRow{
+		SourcePath:   "/logs/agy/brain/conv-1/.system_generated/logs/transcript_full.jsonl",
+		Provider:     model.ProviderAgy,
+		ID:           "conv-1",
+		Purpose:      "Refactor retry loop",
+		CWD:          "/home/dev/repos/trailmark",
+		LastActivity: at(15, 11),
+	})
+
+	// Harness selector offers Antigravity as the 4th option (index 3).
+	send(m, "h")
+	send(m, "j") // Codex
+	send(m, "j") // Claude Code
+	send(m, "j") // Antigravity
+	send(m, "enter")
+	if m.harness != model.ProviderAgy {
+		t.Fatalf("harness = %q, want %q", m.harness, model.ProviderAgy)
+	}
+	cards := m.cards()
+	if len(cards) != 1 || cards[0].row.ID != "conv-1" {
+		t.Fatalf("agy filter cards = %+v", cards)
+	}
+	if !strings.Contains(m.View().Content, "Antigravity") {
+		t.Error("view must display Antigravity label")
+	}
+
+	// Clearing harness and filtering by /agy matches the Antigravity session.
+	m.harness = ""
+	m.filterText = "agy"
+	cards = m.cards()
+	if len(cards) != 1 || cards[0].row.ID != "conv-1" {
+		t.Fatalf("/agy filter cards = %+v", cards)
+	}
+
+	// Settings root input cycles Claude Code -> Codex -> Antigravity -> Claude Code.
+	m.deps.settings = &fakeSettings{}
+	send(m, ",")
+	send(m, "a")
+	if m.settings.provider != model.ProviderClaudeCode {
+		t.Fatalf("initial provider = %q", m.settings.provider)
+	}
+	m.Update(key("tab"))
+	if m.settings.provider != model.ProviderCodex {
+		t.Fatalf("after 1 tab provider = %q", m.settings.provider)
+	}
+	m.Update(key("tab"))
+	if m.settings.provider != model.ProviderAgy {
+		t.Fatalf("after 2 tabs provider = %q", m.settings.provider)
+	}
+	m.Update(key("tab"))
+	if m.settings.provider != model.ProviderClaudeCode {
+		t.Fatalf("after 3 tabs provider = %q", m.settings.provider)
 	}
 }

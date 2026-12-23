@@ -23,7 +23,7 @@ Download the binary for your platform from the [latest release](https://github.c
 
 ## First release
 
-- Linux first, with macOS release binaries; native Claude Code and Codex session logs and memory stores.
+- Linux first, with macOS release binaries; native Claude Code, Codex, and Antigravity (`agy`) session logs, plus Claude Code and Codex memory stores.
 - Choose how much history to index on first launch, then follow a dedicated progress screen. Press Esc to stop and browse sessions already saved; later launches open cached sessions immediately while refreshing in the background.
 - Launch `trailmark` into the last seven days of the project you are in — when it has recorded sessions — grouped by day and ordered by last session activity; launched elsewhere it shows all projects. If that scope is empty, automatically try 30 days, then All time, to show available history. `p` switches scope at any time.
 - Use the time selector to show Today, 3 days, 7 days, 30 days, or All time. An explicit time choice stays fixed; otherwise choosing a project or harness automatically finds the smallest populated window from 7 days, 30 days, and All time. The seven-day default does not limit retained history.
@@ -31,7 +31,7 @@ Download the binary for your platform from the [latest release](https://github.c
 - Keep the launch interface to `trailmark`, `--help`, and `--version`; normal operations live inside the TUI.
 - Scan compact session cards that give purpose and project/path visual priority, with an adjacent overview where space permits.
 - Switch between all projects and the current project while keeping repository and worktree context visible.
-- Filter by harness with `h`: All harnesses, Codex, or Claude Code. Combine it with time and project filters; the same scope applies to transcript-content search.
+- Filter by harness with `h`: All harnesses, Codex, Claude Code, or Antigravity. Combine it with time and project filters; the same scope applies to transcript-content search.
 - Show a purpose label from the native title or a clearly labeled request excerpt, plus the latest substantive exchange. An agent's completion claim is not proof of success.
 - Inspect recorded models, reasoning effort, Git context, token usage, and latest-turn outcome in the Overview. Press `e` with Overview focused to expand recorded file and command activity; missing provider data is explicitly unavailable.
 - Present resume, fork, and clean-session choices with their history behavior and exact target directory. The first release prepares/copies validated native commands where supported; it does not launch agents.

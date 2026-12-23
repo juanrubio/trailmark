@@ -34,7 +34,7 @@ agent logs to be interesting; the tests need neither.
 - `internal/tui/` — the Bubble Tea app: recent-work list, transcript
   reading and search, continuation choices, the Memories view.
 - `internal/adapter/` — read-only per-harness parsers
-  (`claudecode/`, `codex/`) behind the adapter contract in
+  (`claudecode/`, `codex/`, `agy/`) behind the adapter contract in
   `adapter.go`.
 - `internal/model/` — the normalized session view shared by all
   providers.

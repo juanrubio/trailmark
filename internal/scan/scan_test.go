@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/juanrubio/trailmark/internal/adapter"
+	"github.com/juanrubio/trailmark/internal/adapter/agy"
 	"github.com/juanrubio/trailmark/internal/adapter/claudecode"
 	"github.com/juanrubio/trailmark/internal/adapter/codex"
 	"github.com/juanrubio/trailmark/internal/config"
@@ -51,6 +52,7 @@ func newScanner(ix *index.Index, cfg *config.Config) *scan.Scanner {
 		Adapters: map[model.Provider]adapter.Adapter{
 			model.ProviderClaudeCode: claudecode.Adapter{},
 			model.ProviderCodex:      codex.Adapter{},
+			model.ProviderAgy:        agy.New(""),
 		},
 		Config: cfg,
 	}
@@ -374,5 +376,69 @@ func TestScanOmitsTelemetryAndPrunesOldParserRows(t *testing.T) {
 	after, err := os.ReadFile(telemetry)
 	if err != nil || string(after) != string(body) {
 		t.Fatal("source telemetry was modified")
+	}
+}
+
+func TestScanIndexesAgyOncePerConversation(t *testing.T) {
+	ctx := context.Background()
+	appData := t.TempDir()
+	brain := filepath.Join(appData, "brain")
+	convID := "44444444-4444-4444-4444-444444444444"
+	logsDir := filepath.Join(brain, convID, ".system_generated", "logs")
+	chunksDir := filepath.Join(logsDir, "chunks", "transcript_full")
+	if err := os.MkdirAll(chunksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sample, err := os.ReadFile(filepath.Join("..", "adapter", "agy", "testdata", "sample.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fullPath := filepath.Join(logsDir, "transcript_full.jsonl")
+	if err := os.WriteFile(fullPath, sample, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logsDir, "transcript.jsonl"), sample, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(chunksDir, "00000000.jsonl"), sample, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(appData, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (
+		conversation_id TEXT PRIMARY KEY,
+		title TEXT NOT NULL DEFAULT '',
+		workspace_uris TEXT NOT NULL DEFAULT '[]',
+		parent_conversation_id TEXT NOT NULL DEFAULT '',
+		nesting_depth INTEGER NOT NULL DEFAULT 0
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES (?, 'Retry Loop Cleanup', '["file:///fictional/repo"]', '', 0)`, convID); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	ix, err := index.Open(filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	cfg := &config.Config{DisableDefaultRoots: true, Roots: []config.Root{{Provider: model.ProviderAgy, Path: brain}}}
+	stats, err := newScanner(ix, cfg).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Indexed != 1 || stats.Failed != 0 {
+		t.Fatalf("stats = %+v, want 1 indexed and 0 failed", stats)
+	}
+	rows, err := ix.ListSessions(ctx, 10)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %+v err = %v", rows, err)
+	}
+	if rows[0].Provider != model.ProviderAgy || rows[0].ID != convID || rows[0].Title != "Retry Loop Cleanup" || rows[0].CWD != "/fictional/repo" {
+		t.Errorf("unexpected agy row: %+v", rows[0])
 	}
 }

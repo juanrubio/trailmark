@@ -22,10 +22,11 @@ environment variable overrides the config directory.
 }
 ```
 
-- `roots` adds directories to scan. `provider` must be `claude-code`
-  or `codex`. Defaults are detected automatically:
-  `~/.claude/projects` for Claude Code and `~/.codex/sessions` for
-  Codex. Set `disable_default_roots` to `true` to scan only the
+- `roots` adds directories to scan. `provider` must be `claude-code`,
+  `codex`, or `agy`. Defaults are detected automatically:
+  `~/.claude/projects` for Claude Code, `~/.codex/sessions` for
+  Codex, and `~/.gemini/antigravity-cli/brain` for Antigravity (`agy`).
+  Set `disable_default_roots` to `true` to scan only the
   configured roots — this is also how a default root is removed.
 - `exclusions` are absolute paths matched on a path boundary. An
   exclusion applies both to source-log paths and to a session's

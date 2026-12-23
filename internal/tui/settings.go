@@ -215,10 +215,21 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				st.input = string(runes[:len(runes)-1])
 			}
 		case "tab":
-			if st.provider == model.ProviderClaudeCode {
-				st.provider = model.ProviderCodex
+			if st.inputKind == "memory-root" {
+				if st.provider == model.ProviderClaudeCode {
+					st.provider = model.ProviderCodex
+				} else {
+					st.provider = model.ProviderClaudeCode
+				}
 			} else {
-				st.provider = model.ProviderClaudeCode
+				switch st.provider {
+				case model.ProviderClaudeCode:
+					st.provider = model.ProviderCodex
+				case model.ProviderCodex:
+					st.provider = model.ProviderAgy
+				default:
+					st.provider = model.ProviderClaudeCode
+				}
 			}
 		default:
 			if msg.Text != "" {
@@ -302,6 +313,9 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				st.mode = "input"
 				st.inputKind = "memory-root"
 				st.input = ""
+				if st.provider == model.ProviderAgy {
+					st.provider = model.ProviderClaudeCode
+				}
 			case "add-exclusion":
 				st.mode = "input"
 				st.inputKind = "exclusion"

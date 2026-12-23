@@ -10,6 +10,7 @@ type Provider string
 const (
 	ProviderClaudeCode Provider = "claude-code"
 	ProviderCodex      Provider = "codex"
+	ProviderAgy        Provider = "agy"
 )
 
 // PurposeOrigin records where a session's purpose label came from.

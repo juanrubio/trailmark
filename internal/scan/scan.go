@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/juanrubio/trailmark/internal/adapter"
+	"github.com/juanrubio/trailmark/internal/adapter/agy"
 	"github.com/juanrubio/trailmark/internal/adapter/claudecode"
 	"github.com/juanrubio/trailmark/internal/adapter/codex"
 	"github.com/juanrubio/trailmark/internal/config"
@@ -420,12 +421,13 @@ func (sc *Scanner) report(stats *Stats) {
 	}
 }
 
-// DefaultAdapters builds the MVP adapter set, loading the Codex
-// thread-name index when present.
+// DefaultAdapters builds the default adapter set, loading provider
+// title/summary indexes when present.
 func DefaultAdapters(home string) map[model.Provider]adapter.Adapter {
 	names, _ := codex.LoadThreadNames(filepath.Join(home, ".codex", "session_index.jsonl"))
 	return map[model.Provider]adapter.Adapter{
 		model.ProviderClaudeCode: claudecode.Adapter{},
 		model.ProviderCodex:      codex.Adapter{ThreadNames: names},
+		model.ProviderAgy:        agy.New(home),
 	}
 }

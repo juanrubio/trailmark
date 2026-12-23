@@ -46,6 +46,43 @@ than simulated.
   - Clean session: `codex` (launched in the recorded cwd)
 - **Unavailable:** launching or executing any of these from Trailmark.
 
+## Antigravity CLI (`agy`)
+
+Verified on 2026-12-23 against the local store and `agy --help`.
+
+- **Log location:**
+  `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl`
+  (falls back to `transcript.jsonl` when `transcript_full.jsonl` is
+  absent; sibling compact `transcript.jsonl` and chunked copies under
+  `chunks/` are ignored as non-session duplicates so each conversation
+  produces one card).
+- **Record shape:** JSONL step records with `step_index`, `source`,
+  `type` (`USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`, `ERROR_MESSAGE`,
+  `SYSTEM_MESSAGE`, `CHECKPOINT`), `status`, `created_at`, `content`,
+  `error`, `model`, `input_tokens`, `cache_read_tokens`,
+  `output_tokens`, and `tool_calls`. `USER_INPUT` content wrapped in
+  `<USER_REQUEST>...</USER_REQUEST>` is unwrapped and trailing
+  `<ADDITIONAL_METADATA>` / `<USER_SETTINGS_CHANGE>` envelopes are
+  dropped. `PLANNER_RESPONSE` emits assistant text and `tool_call`
+  records; `GENERIC` emits `tool_output` records.
+- **Native title and cwd:** read-only lookup in
+  `~/.gemini/antigravity-cli/conversation_summaries.db`
+  (`conversation_summaries.title` and the first `file://` URI in
+  `workspace_uris`), with `annotations/<conversation-id>.pbtxt`
+  (`title:"..."`) as a title fallback; otherwise a labeled request
+  excerpt.
+- **Relationships:** `parent_conversation_id` and `nesting_depth > 0`
+  (sidechain) from `conversation_summaries.db` are preserved verbatim.
+  Nothing is inferred from timing or text.
+- **Continuation (validated from `agy --help`):**
+  - Resume: `agy --resume {id}`
+  - Fork: unavailable via CLI (`/fork` is an in-session slash command
+    only; no validated native CLI fork flag exists)
+  - Clean session: `agy` (launched in the recorded cwd)
+- **Unavailable:** launching or executing any of these from Trailmark,
+  native CLI fork, and provider memory-store browsing (Antigravity uses
+  workspace rules files rather than a separate memory store).
+
 ## Memory stores (observed 2026-10-16)
 
 The Memories view (`m`) reads these layouts read-only. They are
@@ -124,13 +161,13 @@ They describe source records, not the current repository or a running process.
 Missing fields remain unavailable; a recorded zero is retained. The original
 session list stays purpose/project-first.
 
-| Detail | Codex | Claude Code |
-| --- | --- | --- |
-| Models and reasoning efforts | Distinct `turn_context.model` and effort values | Distinct assistant `message.model` and recorded effort values |
-| Git context | `session_meta.git` branch, commit hash, repository URL | Recorded `gitBranch`; no inferred commit or remote |
-| Token usage | Latest cumulative `event_msg.token_count.info.total_token_usage` or `token_usage_record.thread_token_usage` | Usage aggregated across unique assistant response identities; repeated snapshots replace/merge fields rather than adding another response |
-| Latest-turn outcome | Recorded task start, completion, interruption, or error; supplied `duration_ms` | Assistant stop reasons and explicit error/duration records when available; tool-use stops are not completed turns |
-| Recorded work | Deduplicated completed item events: successful file-change paths, command count, failure count and latest command/exit status | Unavailable when equivalent structured evidence is absent |
+| Detail | Codex | Claude Code | Antigravity (`agy`) |
+| --- | --- | --- | --- |
+| Models and reasoning efforts | Distinct `turn_context.model` and effort values | Distinct assistant `message.model` and recorded effort values | Distinct `PLANNER_RESPONSE.model`; reasoning effort unavailable when not separately recorded |
+| Git context | `session_meta.git` branch, commit hash, repository URL | Recorded `gitBranch`; no inferred commit or remote | Unavailable (not recorded in transcripts) |
+| Token usage | Latest cumulative `event_msg.token_count.info.total_token_usage` or `token_usage_record.thread_token_usage` | Usage aggregated across unique assistant response identities; repeated snapshots replace/merge fields rather than adding another response | Aggregated across unique `PLANNER_RESPONSE.step_index` values (`input_tokens` + `cache_read_tokens`, `output_tokens`); repeated snapshots replace rather than sum |
+| Latest-turn outcome | Recorded task start, completion, interruption, or error; supplied `duration_ms` | Assistant stop reasons and explicit error/duration records when available; tool-use stops are not completed turns | `PLANNER_RESPONSE` text completion without tool calls, tool/user handoffs without completion, or recorded `ERROR` / `ERROR_MESSAGE`; duration unavailable |
+| Recorded work | Deduplicated completed item events: successful file-change paths, command count, failure count and latest command/exit status | Unavailable when equivalent structured evidence is absent | Unavailable (tool outputs lack structured call-correlation IDs) |
 
 Codex custom-tool calls use `input`, whereas function calls use `arguments`.
 Both inputs are retained as transcript text and become searchable after

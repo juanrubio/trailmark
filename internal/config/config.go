@@ -80,6 +80,7 @@ func DefaultRoots() []Root {
 	candidates := []Root{
 		{Provider: model.ProviderClaudeCode, Path: filepath.Join(home, ".claude", "projects")},
 		{Provider: model.ProviderCodex, Path: filepath.Join(home, ".codex", "sessions")},
+		{Provider: model.ProviderAgy, Path: filepath.Join(home, ".gemini", "antigravity-cli", "brain")},
 	}
 	for _, c := range candidates {
 		if info, err := os.Stat(c.Path); err == nil && info.IsDir() {
@@ -110,7 +111,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	for _, r := range cfg.Roots {
-		if r.Provider != model.ProviderClaudeCode && r.Provider != model.ProviderCodex {
+		if r.Provider != model.ProviderClaudeCode && r.Provider != model.ProviderCodex && r.Provider != model.ProviderAgy {
 			return nil, fmt.Errorf("parse config %s: unknown provider %q", path, r.Provider)
 		}
 		if r.Path == "" {

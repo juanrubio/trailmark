@@ -220,6 +220,8 @@ func providerLabel(p model.Provider) string {
 		return "Codex"
 	case model.ProviderClaudeCode:
 		return "Claude Code"
+	case model.ProviderAgy:
+		return "Antigravity"
 	default:
 		return string(p)
 	}

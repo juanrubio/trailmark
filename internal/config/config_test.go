@@ -162,3 +162,20 @@ func TestThemeConfigPersistenceAndFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAcceptsAgyRoot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRAILMARK_CONFIG_DIR", dir)
+	body := `{"disable_default_roots":true,"roots":[{"provider":"agy","path":"/tmp/agy/brain"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := cfg.EffectiveRoots()
+	if len(roots) != 1 || roots[0].Provider != model.ProviderAgy || roots[0].Path != "/tmp/agy/brain" {
+		t.Fatalf("effective roots = %+v, want single agy root", roots)
+	}
+}
