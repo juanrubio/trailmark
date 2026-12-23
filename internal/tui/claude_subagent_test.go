@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/juanrubio/trailmark/internal/adapter"
 	"github.com/juanrubio/trailmark/internal/adapter/claudecode"
 	"github.com/juanrubio/trailmark/internal/config"
@@ -93,10 +94,24 @@ func TestSheetCommandCarriesProviderHome(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", "")
 	m := testModel(t)
-	m.sessions = []index.SessionRow{{SourcePath: "/alt/sessions/a.jsonl", Provider: model.ProviderCodex, ID: "a", CWD: "/work/x", Store: "/alt/sessions", LastActivity: at(15, 9)}}
+	m.deps.snapshotConfig = func() *config.Config {
+		return &config.Config{Roots: []config.Root{{Provider: model.ProviderCodex, Path: "/alt\x1b[31m/sessions"}}}
+	}
+	store := "/alt\x1b[31m/sessions"
+	m.sessions = []index.SessionRow{{SourcePath: store + "/a.jsonl", Provider: model.ProviderCodex, ID: "a", CWD: "/work/x", Store: store, LastActivity: at(15, 9)}}
 	m.sel = 0
-	m.openSheet(continuation.Resume)
-	if m.sheet == nil || m.sheet.Command != "cd -- /work/x && CODEX_HOME=/alt codex resume a" {
-		t.Fatalf("sheet = %+v", m.sheet)
+	for _, action := range []continuation.Action{continuation.Resume, continuation.Fork, continuation.Clean} {
+		m.openSheet(action)
+		if m.sheet == nil || !m.sheet.Available {
+			t.Fatalf("%s: sheet = %+v", action, m.sheet)
+		}
+		named := action != continuation.Clean
+		if got := strings.Contains(m.sheet.Command, "CODEX_HOME="); got != named {
+			t.Errorf("%s: command = %q, variable wanted = %v", action, m.sheet.Command, named)
+		}
+		view := ansi.Strip(m.viewSheet(200, 40))
+		if got := strings.Contains(view, "This command uses the settings, hooks and MCP servers in /alt"); got != named {
+			t.Errorf("%s: notice shown = %v, want %v:\n%s", action, got, named, view)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/continuation"
 	"github.com/juanrubio/trailmark/internal/index"
 	"github.com/juanrubio/trailmark/internal/model"
@@ -734,13 +735,27 @@ func (m *appModel) openSheet(action continuation.Action) {
 		return
 	}
 	capability := m.deps.caps[c.row.Provider]
-	prepared := continuation.Prepare(action, capability, c.row.Provider, c.row.ID, c.row.CWD, c.row.Purpose,
-		continuation.HomeEnv(c.row.Provider, c.row.Store))
+	env, rootHome := continuation.HomeEnv(action, c.row.Provider, c.row.Store, m.configuredRoots())
+	prepared := continuation.Prepare(action, capability, c.row.Provider, c.row.ID, c.row.CWD, c.row.Purpose, env)
 	prepared = continuation.RestrictSubagent(prepared, c.row.ParentID)
+	if prepared.Available {
+		prepared.ConfigHome = rootHome
+	}
 	m.sheet = &prepared
 	m.sheetState = ""
 	m.sheetScroll = 0
 	m.overlay = overlaySheet
+}
+
+// configuredRoots copies the session roots the user configured.
+func (m *appModel) configuredRoots() []config.Root {
+	if m.deps.snapshotConfig == nil {
+		return nil
+	}
+	if cfg := m.deps.snapshotConfig(); cfg != nil {
+		return cfg.Roots
+	}
+	return nil
 }
 
 func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {

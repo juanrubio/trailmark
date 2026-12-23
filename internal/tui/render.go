@@ -577,6 +577,10 @@ func (m *appModel) viewSheet(w, h int) string {
 		target = "unavailable"
 	}
 	lines = append(lines, wrap(target, w)...)
+	if p.ConfigHome != "" {
+		lines = append(lines, "")
+		lines = append(lines, wrap("This command uses the settings, hooks and MCP servers in "+sanitizeText(p.ConfigHome), w)...)
+	}
 	lines = append(lines, "", m.styles().heading.Render("Command"))
 	var pinned []string
 	if p.Available {
