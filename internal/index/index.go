@@ -67,8 +67,22 @@ type Index struct {
 	reader *sql.DB
 }
 
+// Option adjusts Open.
+type Option func(*options)
+
+type options struct{ beforeUpgrade func() }
+
+// BeforeUpgrade calls fn before Open rewrites stored data for a newer
+// schema, which can take a while on a large index.
+func BeforeUpgrade(fn func()) Option { return func(o *options) { o.beforeUpgrade = fn } }
+
 // Open creates or opens the index at path with user-only permissions.
-func Open(path string) (*Index, error) {
+// It refuses an index written by a newer schema.
+func Open(path string, opts ...Option) (*Index, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data dir %s: %w", dir, err)
@@ -81,7 +95,7 @@ func Open(path string) (*Index, error) {
 	}
 	db.SetMaxOpenConns(1)
 	ix := &Index{db: db, path: path}
-	if err := ix.migrate(context.Background()); err != nil {
+	if err := ix.migrate(context.Background(), o); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -104,7 +118,15 @@ func (ix *Index) Path() string { return ix.path }
 // Close releases the database handle.
 func (ix *Index) Close() error { return errors.Join(ix.reader.Close(), ix.db.Close()) }
 
-func (ix *Index) migrate(ctx context.Context) error {
+func (ix *Index) migrate(ctx context.Context, o options) error {
+	// Before anything is written: a newer layout must stay as it is.
+	version, err := userVersion(ctx, ix.db)
+	if err != nil {
+		return fmt.Errorf("read index version %s: %w", ix.path, err)
+	}
+	if version > schemaVersion {
+		return fmt.Errorf("index %s was written by a newer version of Trailmark (schema %d, this build reads %d). Update Trailmark, or delete the index file to rebuild it from your source logs, which are untouched", ix.path, version, schemaVersion)
+	}
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS sessions (
 			source_path TEXT PRIMARY KEY,
@@ -149,20 +171,38 @@ func (ix *Index) migrate(ctx context.Context) error {
 	if _, err := ix.db.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 		return fmt.Errorf("migrate metadata: %w", err)
 	}
-	if err := ix.linkSearchRows(ctx); err != nil {
-		return fmt.Errorf("migrate search rows: %w", err)
+	if version < schemaVersion {
+		if err := ix.upgrade(ctx, o); err != nil {
+			return fmt.Errorf("upgrade the search index %[1]s: %[2]w. Your source logs are untouched. Free disk space or close other copies of Trailmark and start Trailmark again, or delete %[1]s (with its -wal and -shm files) to rebuild the index from your logs", ix.path, err)
+		}
 	}
 	return nil
+}
+
+func userVersion(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (version int, err error) {
+	err = q.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version)
+	return version, err
+}
+
+// upgrade brings an older database to schemaVersion, announcing it
+// first when there is stored data to rewrite.
+func (ix *Index) upgrade(ctx context.Context, o options) error {
+	var hasData bool
+	if err := ix.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages)`).Scan(&hasData); err != nil {
+		return err
+	}
+	if hasData && o.beforeUpgrade != nil {
+		o.beforeUpgrade()
+	}
+	return ix.linkSearchRows(ctx)
 }
 
 // linkSearchRows upgrades a database whose search rows do not share
 // their message's id. It copies the stored messages, so no source log
 // is read again, and commits everything or nothing.
 func (ix *Index) linkSearchRows(ctx context.Context) error {
-	var version int
-	if err := ix.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version >= schemaVersion {
-		return err
-	}
 	tx, err := ix.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -173,7 +213,7 @@ func (ix *Index) linkSearchRows(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE meta SET value = value WHERE 0`); err != nil {
 		return err
 	}
-	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version >= schemaVersion {
+	if version, err := userVersion(ctx, tx); err != nil || version >= schemaVersion {
 		return err
 	}
 	const columns = `source_path, seq, role, kind, text, ts, line, record_id`
