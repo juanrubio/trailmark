@@ -604,3 +604,38 @@ func applyCodexConsolidatedProjects(cat *Catalog, opts Options) {
 	cat.Entries = kept
 	_ = rolloutEntry
 }
+
+// applyCodexRawProjects gives a raw thread section the directory of
+// the rollout summaries with the same thread ID in the same memory
+// root. Disagreeing or missing summaries leave it Unknown. It runs
+// before project exclusions are applied, while the summaries of an
+// excluded project are still in the catalog to serve as evidence.
+func applyCodexRawProjects(cat *Catalog) {
+	docRoot := map[string]string{}
+	for _, d := range cat.Documents {
+		docRoot[d.ID] = d.Root
+	}
+	type thread struct{ root, id string }
+	cwds := map[thread]string{} // "" once summaries disagree
+	for _, e := range cat.Entries {
+		if e.Provider != model.ProviderCodex || e.Category != CategorySupporting ||
+			e.ProjectEvidence != "rollout-header" || e.ThreadID == "" {
+			continue
+		}
+		key := thread{docRoot[e.DocumentID], e.ThreadID}
+		if prev, seen := cwds[key]; seen && prev != e.ProjectCWD {
+			cwds[key] = ""
+			continue
+		}
+		cwds[key] = e.ProjectCWD
+	}
+	for i := range cat.Entries {
+		e := &cat.Entries[i]
+		if e.Provider != model.ProviderCodex || e.Category != CategoryRaw || e.ThreadID == "" {
+			continue
+		}
+		if cwd := cwds[thread{docRoot[e.DocumentID], e.ThreadID}]; cwd != "" {
+			e.ProjectCWD, e.ProjectEvidence = cwd, "rollout-header"
+		}
+	}
+}

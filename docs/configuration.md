@@ -114,7 +114,11 @@ memories by source path and by confidently known project; a
 consolidated section evidencing several projects is hidden whole
 when any of them is excluded, and so is a section referencing a
 path-excluded rollout summary (its project evidence is never
-read). A section whose project is unknown is
+read). A raw thread section takes its project from the rollout
+summaries with the same thread ID in the same memory root, so it is
+excluded with that project; if they disagree, or none has been read
+(a path-excluded summary is not), it stays unknown. A section whose
+project is unknown is
 not claimed to be redacted by a project exclusion — exclude the
 file or root instead.
 Changes take effect on the next explicit `R` refresh in Memories.
