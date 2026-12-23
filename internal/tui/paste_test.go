@@ -72,3 +72,18 @@ func TestPasteOutsideAnInputIsIgnored(t *testing.T) {
 		}
 	}
 }
+
+func TestPasteTrimsSurroundingLineBreaks(t *testing.T) {
+	m := testModel(t)
+	send(m, "/")
+	m.Update(tea.PasteMsg{Content: "\r\n\n deployment \r\n\u2028"})
+	if m.filterText != " deployment " {
+		t.Fatalf("filter = %q", m.filterText)
+	}
+	m = testModel(t)
+	send(m, "/")
+	m.Update(tea.PasteMsg{Content: "deployment\n"})
+	if len(m.visibleSessions()) != 1 {
+		t.Fatalf("copied line with a final newline matched %d sessions", len(m.visibleSessions()))
+	}
+}
