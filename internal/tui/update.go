@@ -13,12 +13,22 @@ import (
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
-// Update handles window, key, and background-scan messages.
+// Update handles window, key, and background-scan messages. Any of
+// them can change what the Memories detail pane shows, so each is
+// followed by a check for Markdown still to be rendered.
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg:
 		m.interacted = m.interacted || len(m.sessions) > 0
 	}
+	model, cmd := m.update(msg)
+	if render := m.memRenderCmd(); render != nil {
+		cmd = tea.Batch(cmd, render)
+	}
+	return model, cmd
+}
+
+func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
 		m.lightTheme = !msg.IsDark()
@@ -62,6 +72,9 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case memoriesLoadedMsg:
 		m.onMemoriesLoaded(msg)
+		return m, nil
+	case memoryRenderedMsg:
+		m.onMemoryRendered(msg)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg)

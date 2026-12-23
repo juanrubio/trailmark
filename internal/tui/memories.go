@@ -82,7 +82,13 @@ type memoriesState struct {
 	sourcesOpen   bool
 	sourcesScroll int
 	notice        string
-	rendered      map[string]string // glamour cache: entry|width|theme -> text
+
+	// Laid-out note text, replaced whenever the catalog is.
+	catalogGen    int
+	renderPending bool               // a Markdown rendering command is running
+	rendered      memCache[[]string] // glamour output by renderKey
+	plain         memCache[[]string]
+	rawLines      memCache[[]memLine]
 }
 
 func (m *appModel) memoriesOpen() bool { return m.mem != nil && m.mem.open }
@@ -92,7 +98,7 @@ func (m *appModel) memoriesOpen() bool { return m.mem != nil && m.mem.open }
 // the first catalog load off the update path.
 func (m *appModel) openMemories() tea.Cmd {
 	if m.mem == nil {
-		st := &memoriesState{open: true, harness: m.harness, rendered: map[string]string{}}
+		st := &memoriesState{open: true, harness: m.harness}
 		switch {
 		case m.project == "current":
 			if m.currentProjectAvailable() {
@@ -170,7 +176,8 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 		keepID = e.ID
 	}
 	st.catalog = msg.catalog
-	st.rendered = map[string]string{}
+	st.catalogGen++
+	st.rendered, st.plain, st.rawLines = memCache[[]string]{}, memCache[[]string]{}, memCache[[]memLine]{}
 	st.recomputeMatches()
 	entries := st.visibleEntries()
 	found := false

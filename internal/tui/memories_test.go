@@ -124,7 +124,7 @@ func openMemoriesForTest(t *testing.T, m *appModel) {
 	if cmd == nil {
 		t.Fatal("opening Memories must start a catalog load command")
 	}
-	m.Update(cmd())
+	runMemoryCmds(m, cmd)
 	if !m.memoriesOpen() {
 		t.Fatal("Memories must be open after m")
 	}
@@ -138,6 +138,10 @@ func selectMemoryForTest(t *testing.T, m *appModel, id string) {
 	for i, e := range m.mem.visibleEntries() {
 		if e.ID == id {
 			m.mem.sel = i
+			// Render the new selection; key presses in a test drop
+			// their commands, so forget any that never ran.
+			m.mem.renderPending = false
+			runMemoryCmds(m, m.memRenderCmd())
 			return
 		}
 	}

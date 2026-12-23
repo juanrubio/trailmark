@@ -3,12 +3,12 @@ package tui
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
-	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -36,11 +36,7 @@ func (m *appModel) viewMemories(w, h int) string {
 	var body string
 	switch {
 	case m.isWide():
-		listW := w * 45 / 100
-		if listW < 30 {
-			listW = 30
-		}
-		detailW := w - listW - 3
+		listW, detailW := memSplit(w)
 		list := fitPane(m.memList(listW-2, bodyH), listW-2, bodyH)
 		detail := fitPane(m.memDetail(detailW-2, bodyH), detailW-2, bodyH)
 		divider := m.styles().rule.Render(strings.TrimSuffix(strings.Repeat(" "+m.verticalRule()+" \n", bodyH), "\n"))
@@ -51,6 +47,13 @@ func (m *appModel) viewMemories(w, h int) string {
 		body = fitPane(m.memList(w, bodyH), w, bodyH)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
+}
+
+// memSplit divides a wide terminal between the list and the detail
+// pane; each pane has one column of padding on either side.
+func memSplit(w int) (listW, detailW int) {
+	listW = max(30, w*45/100)
+	return listW, w - listW - 3
 }
 
 func (m *appModel) memHeader(w int) string {
@@ -207,6 +210,7 @@ func (m *appModel) memCardLines(e memory.Entry, selected bool, w int) []string {
 // line in raw mode (0 for headers and rendered output).
 type memLine struct {
 	text string
+	part string // raw mode: the source text within text
 	src  int
 }
 
@@ -322,11 +326,9 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 	}
 	add("")
 	add(m.rule(w))
-	mode := "Rendered"
-	if st.raw {
-		mode = "Raw source"
+	for _, l := range wrap(m.memModeLabel(e, w), w) {
+		add(m.styles().muted.Render(l))
 	}
-	add(m.styles().muted.Render(mode + " · v toggles"))
 	if st.raw {
 		lines = append(lines, m.memRawLines(e, w)...)
 	} else {
@@ -347,10 +349,34 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 }
 
 // memRawLines shows the exact source slice with source line
-// numbers. All source text is sanitized of terminal escape and
-// control sequences before display.
+// numbers, highlighting the active search match.
 func (m *appModel) memRawLines(e memory.Entry, w int) []memLine {
 	st := m.mem
+	wrapped := m.memWrappedRaw(e, w)
+	query := strings.TrimSpace(st.searchQuery)
+	if st.activeLine == 0 || query == "" {
+		return wrapped
+	}
+	out := slices.Clone(wrapped)
+	for i, l := range out {
+		if l.src == st.activeLine {
+			gutter := strings.TrimSuffix(l.text, l.part)
+			out[i].text = gutter + highlightWithStyle(l.part, query, m.styles().match)
+		}
+	}
+	return out
+}
+
+// memWrappedRaw is the numbered, wrapped source, cached because a
+// large file takes long enough to lay out to stall every frame.
+// All source text is sanitized of terminal escape and control
+// sequences before display. Callers must not modify the result.
+func (m *appModel) memWrappedRaw(e memory.Entry, w int) []memLine {
+	st := m.mem
+	key := e.ID + "|" + itoa(w) + "|" + m.themeName + "|" + strconv.FormatBool(m.lightTheme) + strconv.FormatBool(m.noColor)
+	if lines, ok := st.rawLines.get(key); ok {
+		return lines
+	}
 	raw := e.RawText
 	if raw == "" {
 		raw = e.Text
@@ -358,22 +384,20 @@ func (m *appModel) memRawLines(e memory.Entry, w int) []memLine {
 	srcLines := strings.Split(strings.TrimSuffix(sanitizeText(raw), "\n"), "\n")
 	numW := len(itoa(max(1, e.EndLine)))
 	bodyW := max(1, w-numW-1)
+	muted := m.styles().muted
 	var out []memLine
 	for i, l := range srcLines {
 		src := e.StartLine + i
 		l = strings.ReplaceAll(l, "\t", "    ")
-		parts := wrapPreserve(l, bodyW)
-		for j, part := range parts {
+		for j, part := range wrapPreserve(l, bodyW) {
 			num := strings.Repeat(" ", numW)
 			if j == 0 {
 				num = fmt.Sprintf("%*d", numW, src)
 			}
-			if src == st.activeLine && strings.TrimSpace(st.searchQuery) != "" {
-				part = highlightWithStyle(part, strings.TrimSpace(st.searchQuery), m.styles().match)
-			}
-			out = append(out, memLine{text: m.styles().muted.Render(num) + " " + part, src: src})
+			out = append(out, memLine{text: muted.Render(num) + " " + part, part: part, src: src})
 		}
 	}
+	st.rawLines.put(key, out)
 	return out
 }
 
@@ -687,52 +711,44 @@ func linkDestinationRange(n ast.Node, src, dest []byte) ([2]int, bool) {
 	return [2]int{}, false
 }
 
-// memRenderedLines renders Markdown through glamour, cached per
-// entry, width, and theme. In no-color or ASCII mode (and if
-// glamour fails) it falls back to plain wrapped sanitized text.
-// Source text is sanitized before glamour ever sees it, including
-// entity-encoded controls glamour would otherwise decode.
+// memRenderedLines is the rendered Markdown once its command has
+// delivered it, and plain wrapped sanitized text until then, in
+// no-color or ASCII mode, for oversized notes, and if glamour fails.
 func (m *appModel) memRenderedLines(e memory.Entry, w int) []string {
 	st := m.mem
-	sanitized := sanitizeText(e.Text)
-	if strings.TrimSpace(sanitized) == "" {
-		return []string{"This entry has no body text. Press v for the raw source."}
-	}
-	if m.noColor || m.ascii {
-		return wrapTranscript(sanitized, w)
-	}
-	text := escapeForGlamour(sanitized)
-	themeKey := "dark"
-	if m.lightTheme {
-		themeKey = "light"
-	}
-	key := e.ID + "|" + itoa(w) + "|" + themeKey
-	if cached, ok := st.rendered[key]; ok {
-		return strings.Split(cached, "\n")
-	}
-	rendered := ""
-	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle(themeKey),
-		glamour.WithWordWrap(max(1, w)),
-	)
-	if err == nil {
-		rendered, err = renderer.Render(text)
-	}
-	if err != nil || rendered == "" {
-		return wrapTranscript(sanitized, w)
-	}
-	lines := strings.Split(strings.Trim(rendered, "\n"), "\n")
-	for i, l := range lines {
-		if lipgloss.Width(l) > w {
-			lines[i] = ansi.Truncate(l, w, "")
+	if !m.noColor && !m.ascii {
+		if lines, ok := st.rendered.get(m.renderKey(e.ID, w)); ok && len(lines) > 0 {
+			return lines
 		}
 	}
-	joined := strings.Join(lines, "\n")
-	if st.rendered == nil {
-		st.rendered = map[string]string{}
+	key := e.ID + "|" + itoa(w)
+	if lines, ok := st.plain.get(key); ok {
+		return lines
 	}
-	st.rendered[key] = joined
+	lines := []string{"This entry has no body text. Press v for the raw source."}
+	if sanitized := sanitizeText(e.Text); strings.TrimSpace(sanitized) != "" {
+		lines = wrapTranscript(sanitized, w)
+	}
+	st.plain.put(key, lines)
 	return lines
+}
+
+// memModeLabel names what the body below shows.
+func (m *appModel) memModeLabel(e memory.Entry, w int) string {
+	st := m.mem
+	mode := "Rendered"
+	switch {
+	case st.raw:
+		mode = "Raw source"
+	case m.noColor || m.ascii:
+	case len(e.Text) > maxRenderedNoteBytes:
+		mode = "Plain text: note is larger than " + itoa(maxRenderedNoteBytes>>10) + " KiB, so Markdown is not rendered"
+	default:
+		if _, ok := st.rendered.get(m.renderKey(e.ID, w)); !ok && strings.TrimSpace(e.Text) != "" {
+			mode = "Plain text while rendering"
+		}
+	}
+	return mode + " · v toggles"
 }
 
 // memReferenceLines lists recorded references with their resolution
