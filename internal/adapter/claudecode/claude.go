@@ -8,6 +8,7 @@
 package claudecode
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,6 +48,8 @@ type record struct {
 	IsSidechain bool            `json:"isSidechain"`
 	IsMeta      bool            `json:"isMeta"`
 	Summary     string          `json:"summary"`
+	CustomTitle string          `json:"customTitle"`
+	AITitle     string          `json:"aiTitle"`
 	Message     json.RawMessage `json:"message"`
 }
 
@@ -80,6 +83,7 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 	}
 	seq := 0
 	metadata := metadataReader{}
+	var customTitle, aiTitle, summary string
 	validRecords, nativeEvidence := 0, false
 	err = adapter.ScanLines(f, func(line []byte, lineNo int) error {
 		if err := ctx.Err(); err != nil {
@@ -100,7 +104,7 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 			nativeEvidence = true
 		}
 		switch rec.Type {
-		case "user", "assistant", "system", "attachment", "summary", "progress", "file-history-snapshot", "queue-operation", "last-prompt", "custom-title":
+		case "user", "assistant", "system", "attachment", "summary", "progress", "file-history-snapshot", "queue-operation", "last-prompt", "custom-title", "ai-title":
 			nativeEvidence = true
 		}
 		if s.ID == "" {
@@ -122,10 +126,12 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 			}
 		}
 		switch rec.Type {
+		case "custom-title":
+			customTitle = cmp.Or(rec.CustomTitle, customTitle)
+		case "ai-title":
+			aiTitle = cmp.Or(rec.AITitle, aiTitle)
 		case "summary":
-			if rec.Summary != "" {
-				s.Title = rec.Summary
-			}
+			summary = cmp.Or(rec.Summary, summary)
 		case "user", "assistant":
 			if rec.IsMeta {
 				return nil // injected/meta records are not conversation
@@ -158,6 +164,7 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 		s.Store = filepath.Dir(sessionDir)
 		s.Sidechain = true
 	}
+	s.Title = cmp.Or(customTitle, aiTitle, summary)
 	metadata.finish(s)
 	adapter.DerivePurpose(s)
 	return s, nil
