@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -92,12 +93,29 @@ type copyItem struct {
 	label     string
 	text      string
 	available bool
+	reason    string // why an unavailable item cannot be copied
+}
+
+// contextItem builds a payload of session or memory content: log text
+// with terminal control sequences removed. The preview and the
+// clipboard both use this one string.
+func contextItem(label, payload string) copyItem {
+	return copyItem{label: label, text: sanitizeText(payload), available: true}
+}
+
+// directoryItem copies a path exactly or not at all.
+func directoryItem(dir string) copyItem {
+	if strings.ContainsFunc(dir, unicode.IsControl) {
+		return copyItem{label: "Copy directory (unavailable)",
+			reason: "Not copied: this directory path contains control characters, and removing them could name another directory."}
+	}
+	return copyItem{label: "Copy directory", text: dir, available: dir != ""}
 }
 
 // copyItems builds the copy menu entries for the selected session.
 // Payloads show provenance before anything is copied.
 func (m *appModel) buildCopyItems(row index.SessionRow, ov *index.Overview) []copyItem {
-	items := []copyItem{{label: "Copy directory", text: row.CWD, available: row.CWD != ""}}
+	items := []copyItem{directoryItem(row.CWD)}
 	if ov == nil {
 		items = append(items,
 			copyItem{label: "Copy initial request (unavailable)"},
@@ -106,11 +124,8 @@ func (m *appModel) buildCopyItems(row index.SessionRow, ov *index.Overview) []co
 	}
 	header := provenanceHeader(row)
 	if ov.Initial.Text != "" {
-		items = append(items, copyItem{
-			label:     "Copy initial request",
-			text:      header + "\n\n" + excerptBlock("Initial request", ov.Initial),
-			available: true,
-		})
+		items = append(items, contextItem("Copy initial request",
+			header+"\n\n"+excerptBlock("Initial request", ov.Initial)))
 	} else {
 		items = append(items, copyItem{label: "Copy initial request (unavailable)"})
 	}
@@ -122,11 +137,8 @@ func (m *appModel) buildCopyItems(row index.SessionRow, ov *index.Overview) []co
 		blocks = append(blocks, excerptBlock("Latest agent reply", ov.LatestAsstEx))
 	}
 	if len(blocks) > 0 {
-		items = append(items, copyItem{
-			label:     "Copy latest exchange",
-			text:      header + "\n\n" + strings.Join(blocks, "\n\n"),
-			available: true,
-		})
+		items = append(items, contextItem("Copy latest exchange",
+			header+"\n\n"+strings.Join(blocks, "\n\n")))
 	} else {
 		items = append(items, copyItem{label: "Copy latest exchange (unavailable)"})
 	}

@@ -854,6 +854,9 @@ func (m *appModel) onCopyMenuKey(s string) (tea.Model, tea.Cmd) {
 	case "enter":
 		if m.copyCursor >= 0 && m.copyCursor < len(m.copyItems) {
 			item := m.copyItems[m.copyCursor]
+			if item.reason != "" {
+				return m, nil // the menu already says why
+			}
 			if !item.available {
 				m.notice = "That content is unavailable for this session."
 				m.overlay = overlayNone
