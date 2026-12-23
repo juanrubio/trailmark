@@ -54,8 +54,13 @@ than simulated.
 - **Identity:** the first `session_meta` defines the session's ID, cwd,
   start time, parent, fork, and git context. Some child rollouts repeat
   the parent's `session_meta` afterwards; later records are ignored.
-- **Native title:** `thread_name` from `~/.codex/session_index.jsonl`
-  keyed by session `id`; otherwise a labeled request excerpt.
+- **Native title:** `thread_name` from `session_index.jsonl` keyed by
+  session `id`; otherwise a labeled request excerpt. The file is read
+  from every Codex home that has a session root (the parent of a root
+  named `sessions`) at the start of each scan, and logs whose title
+  changed are reparsed, so a rename or removal shows without the log
+  changing. A missing file is normal. If it cannot be read or parsed,
+  the scan reports it and keeps the indexed titles.
 - **Relationships:** `forked_from_id` and `parent_thread_id` from
   `session_meta` are preserved verbatim. Nothing is inferred from
   timing or text.
