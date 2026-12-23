@@ -54,6 +54,9 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.id == 0 {
 			m.scanFinished = true
 		}
+		m.scansRunning = max(0, m.scansRunning-1)
+		refreshRequested := m.refreshRequested
+		m.refreshRequested = false
 		if m.initialIndexing && msg.id == m.initialScanID {
 			m.applyScanID = 0
 			m.applyNextScan = false
@@ -102,6 +105,9 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.hasPending = true
 		} else {
 			m.pending, m.hasPending = nil, false
+		}
+		if refreshRequested {
+			m.finishRefresh()
 		}
 		return m, nil
 	case memoriesLoadedMsg:
@@ -253,9 +259,7 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 			m.refreshDetail()
 		}
 	case "R":
-		if m.hasPending {
-			m.applyPending()
-		}
+		return m, m.refresh()
 	case "?":
 		m.openHelp()
 	case ",":
@@ -282,6 +286,8 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 
 func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 	switch s {
+	case "R":
+		return m, m.refresh()
 	case "tab", "shift+tab":
 		if m.isWide() {
 			m.focus = focusList

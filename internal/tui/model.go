@@ -105,12 +105,16 @@ type appModel struct {
 	mem                 *memoriesState
 
 	applyNextScan bool
-	scanSeq       int
-	applyScanID   int
-	launchDir     string
-	home          string
-	now           func() time.Time
-	scanCmd       tea.Cmd // background refresh command, may be nil
+	// scansRunning counts scan commands awaiting their result;
+	// refreshRequested means R is waiting to apply one.
+	scansRunning     int
+	refreshRequested bool
+	scanSeq          int
+	applyScanID      int
+	launchDir        string
+	home             string
+	now              func() time.Time
+	scanCmd          tea.Cmd // background refresh command, may be nil
 
 	theme                      *themeStyles
 	themeName, themeCachedName string
@@ -188,6 +192,9 @@ func newModel(ctx context.Context, deps dataDeps, scanCmd tea.Cmd, launchDir, ho
 			m.initialIndexing = false
 			m.scopeCursor = 1
 		}
+	}
+	if scanCmd != nil && !m.chooseIndexingScope {
+		m.scansRunning = 1 // Init starts it
 	}
 	m.initialStarted = m.now()
 	m.partialCount = countPartial(sessions)

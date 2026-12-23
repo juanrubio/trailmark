@@ -80,6 +80,9 @@ func (m *appModel) onIndexingScopeKey(s string, startup bool) (tea.Model, tea.Cm
 			m.initialIndexing = true
 			m.initialStarted = m.now()
 			m.scopeError = ""
+			if m.scanCmd != nil {
+				m.scansRunning++
+			}
 			return m, tea.Batch(m.scanCmd, m.initialTick())
 		}
 		m.settings.mode = "list"

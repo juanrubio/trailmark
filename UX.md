@@ -200,7 +200,7 @@ Show only relevant keys in each view, with full help available through `?`. A fo
 | `]` / `[` | Focused overview: next / previous local match. | Next / previous match. |
 | `c` | Copy menu: directory or available context. | Copy selected message/exchange with provenance. |
 | `e` | List: expand/collapse explicit child sessions. Focused overview: expand/collapse recorded work. | Transcript: expand/collapse tool activity. |
-| `R` | Refresh and apply the latest session ordering. | Refresh available from home after returning. |
+| `R` | Apply new activity that is waiting; otherwise rescan and apply the result, keeping selection and filters. **Refreshing sessions…** shows while it runs and further presses start nothing. A result that arrives during reading, search, or a dialog waits as **New activity**. | Refresh available from home after returning. |
 | `,` | Sources/settings: theme, roots, exclusions, scan status, database size, cache controls. | Return to home for settings. |
 | `?` | Contextual help. | Contextual help. |
 | `q` | Ask to quit from home; close a nested overview first. | Return from the reading/search view. |
