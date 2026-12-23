@@ -81,7 +81,7 @@ func TestMemoriesRenderedEntitiesCannotInjectControls(t *testing.T) {
 		t.Error("entity-decoded conceal sequence reached the terminal")
 	}
 	// The word remains readable as ordinary text in rendered output.
-	lines := m.memRenderedLines(loader.cat.Entries[0], 100)
+	lines := renderMemoryForTest(m, loader.cat.Entries[0], 100)
 	joined := strings.Join(lines, "\n")
 	if strings.Contains(joined, "\x1b[8m") {
 		t.Error("glamour output contains a source-injected conceal sequence")
@@ -361,6 +361,7 @@ func TestEscapeForGlamourPreservesLiteralContent(t *testing.T) {
 	// Plain (no-color) rendering shows the original text.
 	m, loader := memTestModel(t)
 	m.noColor = true
+	m.mem = &memoriesState{}
 	loader.cat = &memory.Catalog{Entries: []memory.Entry{{
 		ID: "e-amp", DocumentID: "d-amp", Path: "/fake/amp.md",
 		Provider: model.ProviderClaudeCode, Category: memory.CategoryNote,
@@ -373,18 +374,17 @@ func TestEscapeForGlamourPreservesLiteralContent(t *testing.T) {
 	}
 	// The final rendered hyperlink carries the literal query.
 	m.noColor = false
-	m.mem = &memoriesState{rendered: map[string]string{}}
-	if rendered := strings.Join(m.memRenderedLines(memory.Entry{
+	if rendered := strings.Join(renderMemoryForTest(m, memory.Entry{
 		ID: "e-link", Text: "[docs](https://example.invalid/?a=1&b=2)", RawText: "[docs](https://example.invalid/?a=1&b=2)",
 	}, 120), "\n"); !strings.Contains(rendered, "a=1&b=2") || strings.Contains(rendered, "a=1&amp;b=2") {
 		t.Errorf("final rendered hyperlink must carry the literal query: %q", rendered)
 	}
-	if rendered := strings.Join(m.memRenderedLines(memory.Entry{
+	if rendered := strings.Join(renderMemoryForTest(m, memory.Entry{
 		ID: "e-auto", Text: "See <https://example.invalid/?a=1&b=2> now", RawText: "See <https://example.invalid/?a=1&b=2> now",
 	}, 120), "\n"); !strings.Contains(rendered, "a=1&b=2") || strings.Contains(rendered, "a=1&amp;b=2") {
 		t.Errorf("final rendered autolink must carry the literal query: %q", rendered)
 	}
-	if rendered := strings.Join(m.memRenderedLines(memory.Entry{
+	if rendered := strings.Join(renderMemoryForTest(m, memory.Entry{
 		ID: "e-strike", Text: "~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~", RawText: "~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~",
 	}, 120), "\n"); strings.Contains(rendered, "\x1b[8m") {
 		t.Errorf("rendered strikethrough must not contain injected conceal sequence: %q", rendered)
