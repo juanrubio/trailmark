@@ -57,7 +57,9 @@ func runTUI(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ix, err := index.Open(indexPath)
+	ix, err := index.Open(indexPath, index.BeforeUpgrade(func() {
+		fmt.Fprintln(os.Stderr, "trailmark: upgrading the search index before opening; a large history can take a while.")
+	}))
 	if err != nil {
 		return err
 	}
