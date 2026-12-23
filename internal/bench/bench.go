@@ -217,8 +217,8 @@ func Measure(ctx context.Context, c *Corpus, indexPath string) (*Results, error)
 		{Provider: model.ProviderCodex, Path: c.CodexRoot},
 	}}
 	scanner := &scan.Scanner{Index: ix, Adapters: scan.DefaultAdapters(os.TempDir()), Config: cfg}
-	// DefaultAdapters resolves thread names from a home dir; the
-	// adapters themselves do not depend on it for bench fixtures.
+	// DefaultAdapters takes a home dir for provider side files; bench
+	// fixtures have none.
 	start := time.Now()
 	if _, err := scanner.Scan(ctx); err != nil {
 		return nil, err

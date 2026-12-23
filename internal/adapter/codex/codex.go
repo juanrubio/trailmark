@@ -42,7 +42,8 @@ func (Adapter) Capability() model.Capability {
 }
 
 // LoadThreadNames reads a Codex session_index.jsonl into a title map.
-// A missing index is not an error; titles fall back to excerpts.
+// A missing index is not an error; titles fall back to excerpts. A
+// malformed line is reported alongside the names that could be read.
 func LoadThreadNames(path string) (map[string]string, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
@@ -53,20 +54,26 @@ func LoadThreadNames(path string) (map[string]string, error) {
 	}
 	defer f.Close()
 	names := map[string]string{}
-	err = adapter.ScanLines(f, func(line []byte, _ int) error {
+	var malformed error
+	err = adapter.ScanLines(f, func(line []byte, lineNo int) error {
 		var row struct {
 			ID         string `json:"id"`
 			ThreadName string `json:"thread_name"`
 		}
-		if err := json.Unmarshal(line, &row); err == nil && row.ID != "" && row.ThreadName != "" {
+		if len(strings.TrimSpace(string(line))) == 0 {
+			return nil
+		}
+		if err := json.Unmarshal(line, &row); err != nil {
+			malformed = fmt.Errorf("parse codex session index %s line %d: %w", path, lineNo, err)
+		} else if row.ID != "" && row.ThreadName != "" {
 			names[row.ID] = row.ThreadName
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read codex session index %s: %w", path, err)
+		return names, fmt.Errorf("read codex session index %s: %w", path, err)
 	}
-	return names, nil
+	return names, malformed
 }
 
 type record struct {

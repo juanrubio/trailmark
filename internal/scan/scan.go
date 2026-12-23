@@ -38,7 +38,7 @@ type Stats struct {
 	Failed      int
 	Excluded    int
 	Pruned      int      // derived rows removed after confirmed coverage
-	FailedRoots []string // roots that could not be walked this run
+	FailedRoots []string // roots and names files that could not be read this run
 }
 
 // Progress is a runtime snapshot. Discovered grows during the streaming walk.
@@ -61,7 +61,8 @@ type Scanner struct {
 	Observer func(Progress)
 	// Now supplies a fixed scan-start clock, primarily for deterministic boundary tests.
 	Now    func() time.Time
-	cutoff time.Time // protected by mu; fixed for the entire scan
+	cutoff time.Time       // protected by mu; fixed for the entire scan
+	stale  map[string]bool // protected by mu; unchanged logs to reparse
 }
 
 // Scan walks every effective root. Roots that fail to walk are named
@@ -94,10 +95,18 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return stats, err
 	}
+	codexAdapter, stale, err := sc.reloadThreadNames(ctx, &stats)
+	if err != nil {
+		return stats, err
+	}
+	sc.stale = stale
 	for _, root := range sc.Config.EffectiveRoots() {
 		ad, ok := sc.Adapters[root.Provider]
 		if !ok {
 			continue
+		}
+		if root.Provider == model.ProviderCodex {
+			ad = codexAdapter
 		}
 		canonRoot := config.Canonical(root.Path)
 		currentRoots[canonRoot] = true
@@ -356,7 +365,7 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 	size, mtimeNanos, cwd, version, wasIndexed, err := sc.Index.FileState(ctx, canon)
 	if err != nil {
 		return err
-	} else if wasIndexed && size == info.Size() && mtimeNanos == info.ModTime().UnixNano() && version == index.ParserVersion {
+	} else if wasIndexed && size == info.Size() && mtimeNanos == info.ModTime().UnixNano() && version == index.ParserVersion && !sc.stale[canon] {
 		if cwd != "" && sc.Config.Excluded(cwd) {
 			stats.Excluded++
 			return sc.Index.Remove(ctx, canon)
@@ -421,13 +430,12 @@ func (sc *Scanner) report(stats *Stats) {
 	}
 }
 
-// DefaultAdapters builds the default adapter set, loading provider
-// title/summary indexes when present.
+// DefaultAdapters builds the default adapter set. Codex thread names
+// are loaded by each scan.
 func DefaultAdapters(home string) map[model.Provider]adapter.Adapter {
-	names, _ := codex.LoadThreadNames(filepath.Join(home, ".codex", "session_index.jsonl"))
 	return map[model.Provider]adapter.Adapter{
 		model.ProviderClaudeCode: claudecode.Adapter{},
-		model.ProviderCodex:      codex.Adapter{ThreadNames: names},
+		model.ProviderCodex:      codex.Adapter{},
 		model.ProviderAgy:        agy.New(home),
 	}
 }
