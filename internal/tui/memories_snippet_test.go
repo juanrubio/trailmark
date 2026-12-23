@@ -58,3 +58,21 @@ func TestCentreOnMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoriesSnippetLayoutFollowsSearchAndWidth(t *testing.T) {
+	m, loader := memTestModel(t)
+	line := strings.Repeat("fictional ", 30) + "alpha " + strings.Repeat("further ", 30) + "omega"
+	loader.cat = oneMemory(line)
+	loader.cat.Sources = []memory.SourceStatus{{State: "ok"}}
+	openMemoriesForTest(t, m)
+	for _, step := range []struct {
+		query string
+		width int
+	}{{"alpha", 50}, {"omega", 50}, {"omega", 30}} {
+		m.mem.searchQuery = step.query
+		m.applyMemorySearch()
+		if list := ansi.Strip(m.memList(step.width, 20)); !strings.Contains(list, step.query) {
+			t.Errorf("%s at width %d: stale or missing snippet:\n%s", step.query, step.width, list)
+		}
+	}
+}

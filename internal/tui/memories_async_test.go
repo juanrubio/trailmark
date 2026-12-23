@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"fmt"
 	"image/color"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -158,5 +160,37 @@ func TestMemoriesLaidOutTextIsCachedWithinBounds(t *testing.T) {
 		if n > memCacheEntries {
 			t.Errorf("%s cache holds %d entries, want at most %d", name, n, memCacheEntries)
 		}
+	}
+}
+
+func TestMemoriesScrollPositionSurvivesTheRendering(t *testing.T) {
+	m, loader := memTestModel(t)
+	// Plain text shows one line per source line; Markdown joins
+	// these into paragraphs, so the rendered body is much shorter.
+	var body strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&body, "marker%02d\nand\nmore\nwords\nhere\n\n", i)
+	}
+	loader.cat = oneMemory(body.String())
+	render := openUnrendered(t, m)
+	send(m, "tab")
+	m.View()
+	for m.mem.detailScroll < 120 {
+		m.Update(key("j"))
+		m.View()
+	}
+	w, _, _, _ := m.viewport()
+	_, detailW := memSplit(w)
+	top := func() string {
+		view := ansi.Strip(m.memDetail(detailW-2, 10))
+		_, after, _ := strings.Cut(view, "marker")
+		return after[:2]
+	}
+	before := top()
+	runMemoryCmds(m, render)
+	got, _ := strconv.Atoi(top())
+	want, _ := strconv.Atoi(before)
+	if got < want-3 || got > want+3 {
+		t.Errorf("reading position moved from marker %d to %d when the rendering arrived", want, got)
 	}
 }
