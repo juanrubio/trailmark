@@ -53,22 +53,30 @@ func Excerpt(text string) string {
 	return string(runes[:maxPurposeRunes-1]) + "…"
 }
 
+// injectedPrefixes open the blocks that the tools write as user
+// messages. Tags are matched whole, so real text such as "<Button> is
+// broken" still counts. All entries are lowercase.
+var injectedPrefixes = []string{
+	"<system-reminder>", "<command-name>", "<command-message>",
+	"<local-command-caveat>", "<local-command-stdout>", "<local-command-stderr>",
+	"<environment_context>", "<instructions>", "<user_instructions>",
+	"<turn_aborted>", "<recommended_plugins>", "<task-notification>",
+	"this session is being continued from a previous conversation that ran out of context",
+	"# agents.md instructions", "agents.md instructions",
+	"caveat: the messages below",
+}
+
 // Substantive reports whether a user text can serve as a purpose or
-// latest-exchange excerpt. Empty text and recognized injected setup
-// blocks are not substantive.
+// latest-exchange excerpt. Empty text and recognized injected blocks
+// are not substantive; they remain part of the transcript.
 func Substantive(text string) bool {
-	t := strings.TrimSpace(text)
-	if t == "" {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	switch lower {
+	case "", "[request interrupted by user]", "[request interrupted by user for tool use]":
 		return false
 	}
-	lower := strings.ToLower(t)
-	for _, marker := range []string{
-		"<system-reminder", "<command-name>", "<local-command",
-		"<environment_context", "<instructions", "<user_instructions",
-		"# agents.md instructions", "agents.md instructions",
-		"caveat: the messages below",
-	} {
-		if strings.HasPrefix(lower, marker) {
+	for _, prefix := range injectedPrefixes {
+		if strings.HasPrefix(lower, prefix) {
 			return false
 		}
 	}
