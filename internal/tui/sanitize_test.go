@@ -80,3 +80,14 @@ func TestMemoriesRawLineNumbersMatchSource(t *testing.T) {
 		t.Errorf("raw lines = %q, want %q", got, want)
 	}
 }
+
+func TestExpandTabs(t *testing.T) {
+	for in, want := range map[string]string{
+		"\tx": "    x", "  \tx": "    x", "abcd\tx": "abcd    x",
+		"a\n\t\tb": "a\n        b", "架\tx": "架  x", "none": "none",
+	} {
+		if got := expandTabs(in); got != want {
+			t.Errorf("expandTabs(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

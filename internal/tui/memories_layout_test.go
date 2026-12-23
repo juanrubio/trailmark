@@ -63,3 +63,21 @@ func TestMemoriesTabsAndNewlinesKeepTheLayout(t *testing.T) {
 		t.Fatal("wide layout must draw a divider")
 	}
 }
+
+func TestMemoriesTabbedCodeBlockKeepsItsRightEnd(t *testing.T) {
+	m, loader := memTestModel(t)
+	body := "```go\n" + strings.Repeat("\t", 8) + "return somethingQuiteLong(alpha, beta, gamma, delta, epsilon, zeta, eta, theta) // end\n```\n"
+	loader.cat = oneMemory(body)
+	loader.cat.Sources = []memory.SourceStatus{{State: "ok"}}
+	openMemoriesForTest(t, m)
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"somethingQuiteLong(alpha,", "theta)", "// end"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("rendered code block lost %q:\n%s", want, view)
+		}
+	}
+	send(m, "c")
+	if got := m.deps.copier.(*fakeClipboard).text; !strings.Contains(got, strings.Repeat("\t", 8)+"return") {
+		t.Errorf("copied text must keep its tabs: %q", got)
+	}
+}

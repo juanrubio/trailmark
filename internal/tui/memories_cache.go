@@ -158,7 +158,7 @@ func renderMarkdown(body string, w int, style string) []string {
 	if err != nil {
 		return nil
 	}
-	rendered, err := renderer.Render(escapeForGlamour(sanitizeText(body)))
+	rendered, err := renderer.Render(escapeForGlamour(expandTabs(sanitizeText(body))))
 	if err != nil || rendered == "" {
 		return nil
 	}
