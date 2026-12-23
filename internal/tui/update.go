@@ -60,7 +60,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scanFinished = true
 			m.initialIndexing = false
 			m.failedRoots = msg.failedRoots
-			m.applySessions(msg.sessions)
+			m.adoptFirstSessions(msg.sessions)
 			m.notice = ""
 			switch {
 			case errors.Is(msg.err, context.Canceled):
@@ -92,13 +92,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.sessions) == 0 {
 			// First scan on an empty index: nothing to protect yet,
 			// so discovered cards appear immediately.
-			m.sessions = msg.sessions
-			m.pending, m.hasPending = nil, false
-			m.applyLaunchProjectDefault()
-			m.chooseAutomaticWindow()
-			m.partialCount = countPartial(m.sessions)
-			m.clampSelection()
-			m.refreshDetail()
+			m.adoptFirstSessions(msg.sessions)
 			return m, nil
 		}
 		m.removeAbsentSessions(msg.sessions)
@@ -416,6 +410,18 @@ func (m *appModel) applyPending() {
 	m.hasPending = false
 }
 
+// adoptFirstSessions fills an empty list, applying the same default
+// scope as a launch from a cached index.
+func (m *appModel) adoptFirstSessions(sessions []index.SessionRow) {
+	m.sessions = sessions
+	m.pending, m.hasPending = nil, false
+	m.applyLaunchProjectDefault()
+	m.chooseAutomaticWindow()
+	m.partialCount = countPartial(m.sessions)
+	m.clampSelection()
+	m.refreshDetail()
+}
+
 // applySessions replaces the visible list, preserving the selected
 // session by source path where it still exists.
 func (m *appModel) applySessions(sessions []index.SessionRow) {
@@ -712,6 +718,9 @@ func (m *appModel) selectorOptions() []selectorOption {
 }
 
 func (m *appModel) applySelector(opt selectorOption) {
+	if m.selector == selectorProject {
+		m.manualProject = true
+	}
 	if opt.apply != nil {
 		opt.apply(m)
 	}

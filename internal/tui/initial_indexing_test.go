@@ -140,3 +140,24 @@ func TestInitialIndexingGeometryAndSanitization(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstIndexUsesLaunchProjectDefault(t *testing.T) {
+	when := time.Now()
+	rows := []index.SessionRow{
+		{SourcePath: "/fictional/here", ID: "here", CWD: "/project", LastActivity: &when},
+		{SourcePath: "/fictional/else", ID: "else", CWD: "/other", LastActivity: &when},
+	}
+	m := initialModel()
+	m.Update(scanDoneMsg{sessions: rows})
+	if m.project != "current" || len(m.visibleSessions()) != 1 {
+		t.Fatalf("first index: project=%q visible=%d", m.project, len(m.visibleSessions()))
+	}
+	// An explicit project choice, even All projects, is never replaced.
+	m = initialModel()
+	m.selector = selectorProject
+	m.applySelector(m.selectorOptions()[0])
+	m.Update(scanDoneMsg{sessions: rows})
+	if m.project != "" || len(m.visibleSessions()) != 2 {
+		t.Fatalf("chosen All projects: project=%q visible=%d", m.project, len(m.visibleSessions()))
+	}
+}

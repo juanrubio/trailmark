@@ -266,7 +266,7 @@ func dayHeading(t *time.Time, now time.Time) string {
 // sessions. Without any, the launch keeps All projects so the
 // recent-work overview is not empty for scope alone.
 func (m *appModel) applyLaunchProjectDefault() {
-	if m.project != "" || !m.currentProjectAvailable() {
+	if m.manualProject || m.project != "" || !m.currentProjectAvailable() {
 		return
 	}
 	for _, row := range m.sessions {

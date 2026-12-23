@@ -125,6 +125,7 @@ type appModel struct {
 	partialCount               int
 
 	manualWindow           bool // explicit time selections stay fixed across scope changes
+	manualProject          bool // an explicit project choice outlives the launch default
 	windowDays             int  // 0 means All time; default 7
 	harness                model.Provider
 	project                string // "" = all, "current" = current project, else a cwd
