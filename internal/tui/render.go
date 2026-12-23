@@ -447,6 +447,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		m.styles().heading.Render("Keys"), "",
 		"↑↓/jk        Move selection",
 		"Enter        Open or focus the session overview",
+		"Tab          Switch panes (wide only)",
 		"Esc          Back",
 		"p            Project selector",
 		"w            Time-window selector",
