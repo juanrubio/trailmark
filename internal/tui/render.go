@@ -152,7 +152,11 @@ func (m *appModel) renderFooter(w int) string {
 		lines = append(lines, m.styles().gold.Render("Could not scan "+failed+"; its cached sessions were kept."))
 	}
 	if m.overlay == overlayFilter {
-		lines = append(lines, m.styles().path.Render("Filter: "+m.filterText+"_  (")+m.shortcutHints(" · ", "Enter", "keep", "Esc", "cancel")+m.styles().path.Render(")"))
+		keys := []string{"Enter", "keep", "Esc", "cancel"}
+		if n := m.filterElsewhere(); n > 0 {
+			keys = append(keys, "Tab", "show all "+itoa(n))
+		}
+		lines = append(lines, m.styles().path.Render("Filter: "+m.filterText+"_  (")+m.shortcutHints(" · ", keys...)+m.styles().path.Render(")"))
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
 	if m.focus == focusOverview || m.overviewOpen {
@@ -170,7 +174,7 @@ func (m *appModel) renderFooter(w int) string {
 			truncate(m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness"), w),
 			truncate(m.shortcutHints("  ", "/", "Filter", "t", "Transcript", "m", "Memories", "?", "Help", "q", "Quit"), w))
 	}
-	if m.windowDays != 0 && len(m.visibleSessions()) == 0 {
+	if m.windowDays != 0 && len(m.visibleSessions()) == 0 && m.filterElsewhere() == 0 {
 		lines = append(lines, m.styles().path.Render("Show all time: ")+m.shortcutHints("", "w", "then All time"))
 	}
 	return m.rule(w) + "\n" + m.footerLines(lines, w)
@@ -453,6 +457,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"↑↓/jk        Move selection",
 		"Enter        Open or focus the session overview",
 		"Tab          Switch panes (wide only)",
+		"             or widen an empty / filter",
 		"Esc          Back",
 		"p            Project selector",
 		"w            Time-window selector",
@@ -557,7 +562,7 @@ func (m *appModel) emptyState(w int) string {
 		return "No session sources found yet.\n\nPress , to check sources in Settings."
 	}
 	if m.filterText != "" {
-		return "No sessions match the active filter.\n\nFilter: " + m.filterText + "\nPress / to edit it, or clear the text to see every session in scope."
+		return m.filterEmptyState(w)
 	}
 	if m.windowDays == 7 {
 		return "No sessions in the last 7 days.\n\nPress w and choose All time to see older work."

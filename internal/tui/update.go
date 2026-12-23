@@ -234,7 +234,10 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 	case "k", "up":
 		m.move(-1)
 	case "tab", "shift+tab":
-		if m.isWide() {
+		switch {
+		case s == "tab" && m.filterElsewhere() > 0:
+			m.widenScope()
+		case m.isWide():
 			m.focus = focusOverview
 		}
 	case "enter":
@@ -396,6 +399,10 @@ func (m *appModel) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.overlay = overlayNone
 		return m, nil
+	case "tab":
+		if m.filterElsewhere() > 0 {
+			m.widenScope()
+		}
 	case "backspace":
 		runes := []rune(m.filterText)
 		if len(runes) > 0 {
