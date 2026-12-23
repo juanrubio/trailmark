@@ -176,11 +176,16 @@ func textStartLine(e Entry) int {
 	return e.StartLine + strings.Count(e.RawText[:idx], "\n") - skipped
 }
 
+// snippetContext is the number of runes a snippet keeps on each side
+// of the match's start. It is wider than any pane: the view does the
+// final windowing, since only it knows the width in cells. The bound
+// keeps a very long line from being processed on every frame.
+const snippetContext = 500
+
 func snippet(line, needleLower string) string {
 	s := strings.TrimSpace(line)
-	const maxLen = 160 // runes
 	runes := []rune(s)
-	if len(runes) <= maxLen {
+	if len(runes) <= snippetContext {
 		return s
 	}
 	// Search in runes with a 1:1 per-rune lowercase mapping:
@@ -202,8 +207,8 @@ outer:
 		idx = i
 		break
 	}
-	start := max(0, idx-60)
-	end := min(len(runes), start+maxLen)
+	start := max(0, idx-snippetContext)
+	end := min(len(runes), idx+snippetContext)
 	out := string(runes[start:end])
 	if start > 0 {
 		out = "…" + out
