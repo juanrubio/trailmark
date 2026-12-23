@@ -191,7 +191,7 @@ The first release prepares commands only. Labels must not suggest that an agent 
 
 For unsupported forks, keep the choice visible but label it unavailable with the reason. Do not pretend a fresh session with pasted text is a native fork. For a missing directory, show the recorded path and disable command preparation; never silently use Trailmark's launch directory. The UI must not create directories or rewrite native sessions.
 
-Selected-context copying is available as a separate supporting action. It includes provider, session identity, and passage provenance and shows what will be copied. A clean-session action does not insert that content automatically.
+Selected-context copying is available as a separate supporting action. It includes provider, session identity, and passage provenance and shows what will be copied. Copied context and memory text has terminal control and escape sequences removed, keeping newlines and tabs, so the preview and the clipboard agree. A directory path is copied exactly; one containing control characters is not copied, and the menu says why. A clean-session action does not insert that content automatically.
 
 ## 6. Navigation and keyboard contract
 
@@ -240,7 +240,7 @@ to 40×12. This styling is specific to the quit confirmation.
 
 ## 7. Secondary transcript reading and search
 
-Transcript reading is one explicit action away from a session. Arrows and `j`/`k` select messages; `J`/`K` scroll the text one rendered line at a time, while Page Down/Up scroll by a viewport. Show readable roles, timestamps where present, wrapped text, and collapsed tool activity. Wrap prose at word boundaries within the inner frame, preserving source line breaks and indentation; split overlong tokens when necessary. Copy actions retain the original text. Preserve session purpose and directory in the view header. Allow opening an overview excerpt at its source message.
+Transcript reading is one explicit action away from a session. Arrows and `j`/`k` select messages; `J`/`K` scroll the text one rendered line at a time, while Page Down/Up scroll by a viewport. Show readable roles, timestamps where present, wrapped text, and collapsed tool activity. Wrap prose at word boundaries within the inner frame, preserving source line breaks and indentation; split overlong tokens when necessary. Copy actions keep the text's own lines and indentation, without terminal control or escape sequences (section 5). Preserve session purpose and directory in the view header. Allow opening an overview excerpt at its source message.
 
 `/` in the transcript searches that session, shows a match count, and highlights results. `[` and `]` move through matches. Reveal a matching tool output even when tools are normally collapsed.
 

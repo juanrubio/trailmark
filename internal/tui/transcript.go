@@ -217,11 +217,8 @@ func (m *appModel) onTranscriptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "c":
 		if msg, ok := t.current(); ok {
-			item := copyItem{
-				label:     "Copy message",
-				text:      provenanceHeader(t.row) + "\n\n" + excerptBlock(roleLabel(msg)+" message", excerptOf(msg)),
-				available: true,
-			}
+			item := contextItem("Copy message",
+				provenanceHeader(t.row)+"\n\n"+excerptBlock(roleLabel(msg)+" message", excerptOf(msg)))
 			m.copyPreview = &item
 			m.copyState = ""
 			m.copyScroll = 0

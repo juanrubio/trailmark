@@ -655,7 +655,7 @@ func (m *appModel) copySelectedMemory() tea.Cmd {
 	}
 	st.notice = ""
 	return m.startCopy(pendingCopy{
-		text: e.Text + "\n\nSource: " + e.Path + ":" + itoa(e.StartLine),
+		text: contextItem("Copy memory", e.Text+"\n\nSource: "+e.Path+":"+itoa(e.StartLine)).text,
 		current: func() bool {
 			shown, ok := st.selectedEntry()
 			return m.mem == st && st.open && ok && shown.ID == e.ID

@@ -644,6 +644,10 @@ func (m *appModel) viewCopyMenu(w, h int) string {
 		}
 		lines = append(lines, row)
 	}
+	if m.copyCursor < len(m.copyItems) && m.copyItems[m.copyCursor].reason != "" {
+		lines = append(lines, "")
+		lines = append(lines, wrap(m.copyItems[m.copyCursor].reason, w)...)
+	}
 	return fitPane(windowLines(lines, m.copyCursor+2, max(1, h-2)), w, max(1, h-2)) + "\n" + m.rule(w) + "\n" + truncate("↑↓/jk Select  Enter Preview  Esc Back", w)
 }
 
