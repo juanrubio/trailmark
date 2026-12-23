@@ -192,8 +192,21 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 	return s, nil
 }
 
+// storeOf returns the sessions root of a log filed under
+// <root>/YYYY/MM/DD, so parents and children started on different days
+// share a store. Any other layout uses the log's own directory.
 func storeOf(path string) string {
-	return filepath.Dir(path)
+	dir := filepath.Dir(path)
+	month := filepath.Dir(dir)
+	year := filepath.Dir(month)
+	if isDigits(filepath.Base(dir), 2) && isDigits(filepath.Base(month), 2) && isDigits(filepath.Base(year), 4) {
+		return filepath.Dir(year)
+	}
+	return dir
+}
+
+func isDigits(s string, n int) bool {
+	return len(s) == n && strings.Trim(s, "0123456789") == ""
 }
 
 func convertItem(rec record, loc model.Locator, ts *time.Time, seq *int) ([]model.Message, bool) {

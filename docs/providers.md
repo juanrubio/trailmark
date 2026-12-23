@@ -47,6 +47,10 @@ than simulated.
 - **Relationships:** `forked_from_id` and `parent_thread_id` from
   `session_meta` are preserved verbatim. Nothing is inferred from
   timing or text.
+- **Store:** parent links match within one store. For Codex that is the
+  sessions root holding the `YYYY/MM/DD` directories, so a child
+  started on a later day still nests under its parent. A log outside
+  that layout uses its own directory.
 - **Continuation (validated from `codex resume --help` and
   `codex fork --help`):**
   - Resume: `codex resume {id}`
