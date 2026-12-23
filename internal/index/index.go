@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -60,7 +61,10 @@ var beforeMigrationCommit func() error
 // Index is the derived-data store.
 type Index struct {
 	path string
-	db   *sql.DB
+	db   *sql.DB // the single writing connection
+	// reader serves searches and UI reads, so they never queue
+	// behind a scan's writes or behind each other.
+	reader *sql.DB
 }
 
 // Open creates or opens the index at path with user-only permissions.
@@ -85,6 +89,12 @@ func Open(path string) (*Index, error) {
 		db.Close()
 		return nil, fmt.Errorf("restrict index permissions %s: %w", path, err)
 	}
+	dsnURL.RawQuery += "&_pragma=query_only(1)"
+	if ix.reader, err = sql.Open("sqlite", dsnURL.String()); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open index %s for reading: %w", path, err)
+	}
+	ix.reader.SetMaxOpenConns(4)
 	return ix, nil
 }
 
@@ -92,7 +102,7 @@ func Open(path string) (*Index, error) {
 func (ix *Index) Path() string { return ix.path }
 
 // Close releases the database handle.
-func (ix *Index) Close() error { return ix.db.Close() }
+func (ix *Index) Close() error { return errors.Join(ix.reader.Close(), ix.db.Close()) }
 
 func (ix *Index) migrate(ctx context.Context) error {
 	stmts := []string{
@@ -192,7 +202,7 @@ func (ix *Index) linkSearchRows(ctx context.Context) error {
 
 // GetMeta reads one metadata value; ok is false when unset.
 func (ix *Index) GetMeta(ctx context.Context, key string) (value string, ok bool, err error) {
-	row := ix.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key)
+	row := ix.reader.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key)
 	if err := row.Scan(&value); err != nil {
 		if err == sql.ErrNoRows {
 			return "", false, nil
@@ -317,7 +327,7 @@ func (ix *Index) Remove(ctx context.Context, sourcePath string) error {
 
 // SourcePaths lists every indexed source path.
 func (ix *Index) SourcePaths(ctx context.Context) ([]string, error) {
-	rows, err := ix.db.QueryContext(ctx, `SELECT source_path FROM sessions`)
+	rows, err := ix.reader.QueryContext(ctx, `SELECT source_path FROM sessions`)
 	if err != nil {
 		return nil, fmt.Errorf("list source paths: %w", err)
 	}
@@ -352,7 +362,7 @@ type SessionRow struct {
 
 // ListSessions returns sessions newest-activity first.
 func (ix *Index) ListSessions(ctx context.Context, limit int) ([]SessionRow, error) {
-	rows, err := ix.db.QueryContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial
+	rows, err := ix.reader.QueryContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial
 		FROM sessions ORDER BY COALESCE(last_activity, 0) DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
@@ -405,7 +415,7 @@ type Overview struct {
 // Overview loads one session's row plus its initial request and
 // latest substantive exchange from the index.
 func (ix *Index) Overview(ctx context.Context, sourcePath string) (*Overview, error) {
-	row := ix.db.QueryRowContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial,metadata_json
+	row := ix.reader.QueryRowContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial,metadata_json
 		FROM sessions WHERE source_path = ?`, sourcePath)
 	var o Overview
 	var metadata string
@@ -438,7 +448,7 @@ func (ix *Index) Overview(ctx context.Context, sourcePath string) (*Overview, er
 		rec  string
 		ts   sql.NullInt64
 	}
-	rows, err := ix.db.QueryContext(ctx, `SELECT seq, text, line, record_id, ts FROM messages WHERE source_path = ? AND role = 'user' AND kind = 'message' ORDER BY seq ASC`, sourcePath)
+	rows, err := ix.reader.QueryContext(ctx, `SELECT seq, text, line, record_id, ts FROM messages WHERE source_path = ? AND role = 'user' AND kind = 'message' ORDER BY seq ASC`, sourcePath)
 	if err != nil {
 		return nil, fmt.Errorf("load overview messages %s: %w", sourcePath, err)
 	}
@@ -477,7 +487,7 @@ func (ix *Index) Overview(ctx context.Context, sourcePath string) (*Overview, er
 	asst := func(query string, args ...any) Excerpt {
 		var e Excerpt
 		var ts sql.NullInt64
-		if err := ix.db.QueryRowContext(ctx, query, args...).Scan(&e.Text, &e.Seq, &e.Line, &e.RecordID, &ts); err != nil {
+		if err := ix.reader.QueryRowContext(ctx, query, args...).Scan(&e.Text, &e.Seq, &e.Line, &e.RecordID, &ts); err != nil {
 			return Excerpt{}
 		}
 		if ts.Valid {
@@ -511,7 +521,7 @@ type SearchHit struct {
 // text. The phrase is quoted so user input cannot alter FTS syntax.
 func (ix *Index) SearchContent(ctx context.Context, phrase string, limit int) ([]SearchHit, error) {
 	match := `"` + strings.ReplaceAll(phrase, `"`, `""`) + `"`
-	rows, err := ix.db.QueryContext(ctx, `SELECT source_path, seq, kind, snippet(messages_fts, 0, '[', ']', '…', 12), bm25(messages_fts)
+	rows, err := ix.reader.QueryContext(ctx, `SELECT source_path, seq, kind, snippet(messages_fts, 0, '[', ']', '…', 12), bm25(messages_fts)
 		FROM messages_fts WHERE messages_fts MATCH ? ORDER BY bm25(messages_fts) LIMIT ?`, match, limit)
 	if err != nil {
 		return nil, fmt.Errorf("search content: %w", err)
@@ -539,13 +549,13 @@ type Counts struct {
 // Stats returns coverage counts for status reporting.
 func (ix *Index) Stats(ctx context.Context) (Counts, error) {
 	c := Counts{ByProvider: map[model.Provider]int{}}
-	if err := ix.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(partial),0) FROM sessions`).Scan(&c.Sessions, &c.Partial); err != nil {
+	if err := ix.reader.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(partial),0) FROM sessions`).Scan(&c.Sessions, &c.Partial); err != nil {
 		return c, fmt.Errorf("count sessions: %w", err)
 	}
-	if err := ix.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages`).Scan(&c.Messages); err != nil {
+	if err := ix.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages`).Scan(&c.Messages); err != nil {
 		return c, fmt.Errorf("count messages: %w", err)
 	}
-	rows, err := ix.db.QueryContext(ctx, `SELECT provider, COUNT(*) FROM sessions GROUP BY provider`)
+	rows, err := ix.reader.QueryContext(ctx, `SELECT provider, COUNT(*) FROM sessions GROUP BY provider`)
 	if err != nil {
 		return c, fmt.Errorf("count providers: %w", err)
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -19,12 +20,36 @@ type searchState struct {
 	groups  []searchGroup
 	cursor  int // index into entries()
 	status  string
+	// A search runs as a command. gen identifies the latest one, so
+	// results of replaced or cancelled searches are dropped.
+	running bool
+	gen     int
+	cancel  context.CancelFunc
 	// Snapshot of home scope, restored when search closes so
 	// broadening never leaks into the overview.
 	savedWindow  int
 	savedProject string
 	savedHarness model.Provider
 	savedSel     int
+}
+
+// searchDoneMsg carries one finished content search.
+type searchDoneMsg struct {
+	st     *searchState
+	gen    int
+	query  string
+	groups []index.ContentGroup
+	err    error
+}
+
+// stop cancels a running search and disowns its result.
+func (st *searchState) stop() {
+	st.gen++
+	st.running = false
+	if st.cancel != nil {
+		st.cancel()
+		st.cancel = nil
+	}
 }
 
 type searchGroup struct {
@@ -74,6 +99,7 @@ func (m *appModel) closeSearch() {
 	if m.search == nil {
 		return
 	}
+	m.search.stop() // first, so nothing below waits on it
 	m.windowDays = m.search.savedWindow
 	m.project = m.search.savedProject
 	m.harness = m.search.savedHarness
@@ -92,7 +118,7 @@ func (m *appModel) onSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.closeSearch()
 		case "enter":
 			st.editing = false
-			m.runContentSearch()
+			return m, m.runContentSearch()
 		case "backspace":
 			runes := []rune(st.query)
 			if len(runes) > 0 {
@@ -120,16 +146,17 @@ func (m *appModel) onSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.openSearchEntry()
 	case "/":
+		st.stop()
 		st.editing = true
 	case "a": // broaden: All time
 		m.windowDays = 0
-		m.runContentSearch()
+		return m, m.runContentSearch()
 	case "P": // broaden: all projects
 		m.project = ""
-		m.runContentSearch()
+		return m, m.runContentSearch()
 	case "H": // broaden: all harnesses
 		m.harness = ""
-		m.runContentSearch()
+		return m, m.runContentSearch()
 	}
 	return m, nil
 }
@@ -147,31 +174,58 @@ func (st *searchState) entries() []searchEntry {
 	return out
 }
 
-func (m *appModel) runContentSearch() {
+// runContentSearch replaces any running search with a command for
+// the current query and scope.
+func (m *appModel) runContentSearch() tea.Cmd {
 	st := m.search
+	st.stop()
 	st.ran = true
 	st.cursor = 0
 	st.groups = nil
 	st.status = ""
 	query := strings.TrimSpace(st.query)
-	if query == "" || m.deps.content == nil {
-		return
+	content := m.deps.content
+	if query == "" || content == nil {
+		return nil
 	}
 	scoped := m.scopedSessions()
 	paths := make([]string, 0, len(scoped))
-	byPath := map[string]index.SessionRow{}
 	for _, s := range scoped {
 		paths = append(paths, s.SourcePath)
-		byPath[s.SourcePath] = s
 	}
-	contentGroups, err := m.deps.content(m.ctx, query, paths, 50)
-	if err != nil {
+	ctx, cancel := context.WithCancel(m.ctx)
+	st.running, st.cancel = true, cancel
+	gen := st.gen
+	return func() tea.Msg {
+		groups, err := content(ctx, query, paths, 50)
+		return searchDoneMsg{st: st, gen: gen, query: query, groups: groups, err: err}
+	}
+}
+
+// applySearch shows a finished search, unless it was superseded.
+// Metadata matches are added from the sessions still in scope.
+func (m *appModel) applySearch(msg searchDoneMsg) {
+	st := m.search
+	if st == nil || msg.st != st || msg.gen != st.gen {
+		return
+	}
+	st.stop()
+	if msg.err != nil {
 		st.status = "Search unavailable; some sources may be only partially indexed."
 		return
 	}
+	query := msg.query
+	scoped := m.scopedSessions()
+	present := make(map[string]bool, len(scoped))
+	for _, s := range scoped {
+		present[s.SourcePath] = true
+	}
 	groupsByPath := map[string]int{}
 	var contentOnly []searchGroup
-	for _, cg := range contentGroups {
+	for _, cg := range msg.groups {
+		if !present[cg.Row.SourcePath] {
+			continue
+		}
 		groupsByPath[cg.Row.SourcePath] = len(contentOnly)
 		contentOnly = append(contentOnly, searchGroup{row: cg.Row, hits: cg.Hits, count: cg.Count})
 	}
@@ -320,7 +374,10 @@ func (m *appModel) viewSearch(w, h int) string {
 		}
 		lines = append(lines, "", m.rule(w))
 	}
-	if st.ran && len(st.groups) == 0 && !st.editing {
+	if st.running {
+		lines = append(lines, "Searching…")
+	}
+	if st.ran && !st.running && len(st.groups) == 0 && !st.editing {
 		lines = append(lines, "No matches in the current scope.", "", "Broaden: a All time · P All projects · H All harnesses · / Edit query")
 	}
 	body := windowLines(lines, cursorLine, bodyH)

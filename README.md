@@ -56,7 +56,7 @@ The `w` time filter changes what you see, not what gets indexed.
 **2 hours 18 minutes of CPU time**, producing a **2.9 GiB index**. Opening
 the cached list of those sessions took **103 ms**. These are historical
 measurements on one machine, not a wall-clock estimate for your collection
-or a fresh benchmark of this release. Log size, message count, disk speed,
+or a fresh benchmark of this release. Indexing has since become faster; an archive of that size has not been re-measured. Log size, message count, disk speed,
 and CPU matter more than session count alone. See the
 [benchmark setup and limitations](docs/benchmarks.md).
 
