@@ -35,7 +35,7 @@ func (m *appModel) insertText(text string) {
 		m.afterListFilterEdit()
 	case m.overlay == overlaySelector && m.selector == selectorProject:
 		m.selQuery += text
-		m.selCursor = 0
+		m.selectFirstMatch()
 	case m.overlay != overlayNone || m.chooseIndexingScope:
 	case m.settings != nil:
 		if m.settings.mode == "input" {

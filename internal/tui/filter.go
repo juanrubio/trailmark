@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -57,34 +56,44 @@ func (m *appModel) inProject(s index.SessionRow) bool {
 		return true
 	case "current":
 		return m.inCurrentProject(s)
-	default:
-		return s.CWD == m.project
 	}
+	if key, ok := strings.CutPrefix(m.project, repoScope); ok {
+		return m.inRepo(s.CWD, key, m.repos[key])
+	}
+	if dir, ok := strings.CutPrefix(m.project, dirScope); ok {
+		return m.underDir(s.CWD, dir)
+	}
+	return s.CWD == m.project
 }
 
+// inCurrentProject covers the launch repository's checkouts and
+// worktrees, or outside a repository the launch directory's contents.
 func (m *appModel) inCurrentProject(s index.SessionRow) bool {
-	return withinDir(s.CWD, m.currentProjectRoot())
+	root := m.currentProjectRoot()
+	if m.launch.repo != "" {
+		return m.inRepo(s.CWD, m.launch.repo, root)
+	}
+	if m.paths[s.CWD].missing {
+		return s.CWD == root
+	}
+	return m.underDir(s.CWD, root)
 }
 
 // currentProjectRoot resolves the launch directory to its Git
 // worktree root when inside one, else the launch directory itself.
+// newModel calls it first, so later calls touch no files.
 func (m *appModel) currentProjectRoot() string {
 	if m.projectRootSet {
 		return m.projectRoot
 	}
 	m.projectRootSet = true
 	m.projectRoot = m.launchDir
-	dir := m.launchDir
-	for dir != "" {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			m.projectRoot = dir
-			break
+	if m.launchDir != "" {
+		m.launch = resolvePath(m.launchDir, m.realHome)
+		if m.launch.repo != "" {
+			m.projectRoot = m.launch.top
+			m.indexRepositories()
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
 	}
 	return m.projectRoot
 }
@@ -196,13 +205,13 @@ func (m *appModel) clampSelection() {
 }
 
 // currentProjectAvailable reports whether the launch directory maps
-// to a known session directory or sits inside a Git worktree.
+// to a known session directory or sits inside a Git repository.
 func (m *appModel) currentProjectAvailable() bool {
 	if m.launchDir == "" {
 		return false
 	}
-	if m.currentProjectRoot() != m.launchDir {
-		return true // inside a Git worktree
+	if m.currentProjectRoot() != m.launchDir || m.launch.repo != "" {
+		return true // inside a Git repository
 	}
 	for _, s := range m.sessions {
 		if s.CWD == m.launchDir {
@@ -271,8 +280,8 @@ func (m *appModel) applyLaunchProjectDefault() {
 		return
 	}
 	for _, row := range m.sessions {
-		if withinDir(row.CWD, m.currentProjectRoot()) {
-			m.project = "current"
+		if m.inCurrentProject(row) {
+			m.project, m.autoProject = "current", "current"
 			return
 		}
 	}

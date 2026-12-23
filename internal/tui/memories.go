@@ -100,7 +100,7 @@ func (m *appModel) openMemories() tea.Cmd {
 				st.projectRelated = true
 			}
 		case m.project != "":
-			st.project = m.project
+			st.project = m.projectPath()
 		}
 		m.mem = st
 		return m.loadMemoriesCmd()

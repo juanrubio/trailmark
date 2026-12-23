@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -56,21 +58,61 @@ func (m *appModel) projectOptions() []selectorOption {
 			out = append(out, o)
 		}
 	}
-	for _, p := range m.projects() {
-		if !matchesTerms(terms, p.name, p.shortPath, p.path) {
-			continue
+	for _, group := range m.projects() {
+		repoMatches := matchesTerms(terms, group.name, group.shortPath, group.path)
+		var rows []selectorOption
+		for _, child := range group.children {
+			if repoMatches || matchesTerms(terms, child.name, child.shortPath, child.path) {
+				rows = append(rows, m.projectOption(child, true))
+			}
 		}
-		value := p.value
-		o := selectorOption{label: p.path, name: p.name, path: p.shortPath, count: p.count, apply: func(m *appModel) {
-			m.project = value
-			m.afterFilterChange()
-		}}
-		if m.project == value {
-			o.note = "current"
+		if repoMatches || len(rows) > 0 {
+			parent := m.projectOption(group.projectEntry, false)
+			parent.context = !repoMatches
+			out = append(append(out, parent), rows...)
 		}
-		out = append(out, o)
 	}
 	return out
+}
+
+func (m *appModel) projectOption(p projectEntry, sub bool) selectorOption {
+	value := p.value
+	o := selectorOption{label: p.path, name: p.name, path: p.shortPath, count: p.count, value: value, sub: sub, apply: func(m *appModel) {
+		m.project = value
+		m.afterFilterChange()
+	}}
+	if m.project == value {
+		o.note = "current"
+	}
+	return o
+}
+
+// highlightedProject identifies the selector row under the cursor.
+func (m *appModel) highlightedProject() string {
+	if m.overlay != overlaySelector || m.selector != selectorProject {
+		return ""
+	}
+	options := m.selectorOptions()
+	if m.selCursor < 0 || m.selCursor >= len(options) {
+		return ""
+	}
+	o := options[m.selCursor]
+	return o.label + "\x00" + strconv.FormatBool(o.sub)
+}
+
+// highlightProject puts the cursor back on a row after regrouping.
+func (m *appModel) highlightProject(id string) {
+	if id == "" {
+		return
+	}
+	options := m.selectorOptions()
+	for i, o := range options {
+		if o.label+"\x00"+strconv.FormatBool(o.sub) == id {
+			m.selCursor = i
+			return
+		}
+	}
+	m.selCursor = max(0, min(m.selCursor, len(options)-1))
 }
 
 type projectEntry struct {
@@ -82,32 +124,126 @@ type projectEntry struct {
 	latest    time.Time
 }
 
-// projects lists the distinct session directories, newest activity first.
-func (m *appModel) projects() []projectEntry {
-	byPath := map[string]int{}
-	var out []projectEntry
+// projectGroup is a top-level row, with the directories and worktrees of a
+// repository that has more than one below it.
+type projectGroup struct {
+	projectEntry
+	children []projectEntry
+}
+
+// projects groups session directories by repository, newest activity first.
+func (m *appModel) projects() []projectGroup {
+	dirs := map[string]*projectEntry{}
+	members := map[string][]*projectEntry{}
+	var keys []string
 	for _, s := range m.sessions {
 		if s.CWD == "" {
 			continue
 		}
-		i, ok := byPath[s.CWD]
+		dir, ok := dirs[s.CWD]
 		if !ok {
-			i = len(out)
-			byPath[s.CWD] = i
-			out = append(out, projectEntry{value: s.CWD, path: s.CWD, name: oneLine(projectName(s.CWD)), shortPath: oneLine(shortenHome(s.CWD, m.home))})
+			dir = &projectEntry{path: s.CWD}
+			dirs[s.CWD] = dir
+			key := s.CWD // no repository starts with repoScope
+			if repo := m.paths[s.CWD].repo; repo != "" {
+				key = repoScope + repo
+			}
+			if members[key] == nil {
+				keys = append(keys, key)
+			}
+			members[key] = append(members[key], dir)
 		}
-		out[i].count++
-		if s.LastActivity != nil && s.LastActivity.After(out[i].latest) {
-			out[i].latest = *s.LastActivity
+		dir.count++
+		if s.LastActivity != nil && s.LastActivity.After(dir.latest) {
+			dir.latest = *s.LastActivity
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].latest.Equal(out[j].latest) {
-			return out[i].latest.After(out[j].latest)
-		}
-		return out[i].path < out[j].path
-	})
+	out := make([]projectGroup, 0, len(keys))
+	for _, key := range keys {
+		out = append(out, m.projectGroup(key, members[key]))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return newerProject(out[i].projectEntry, out[j].projectEntry) })
 	return out
+}
+
+func newerProject(a, b projectEntry) bool {
+	if !a.latest.Equal(b.latest) {
+		return a.latest.After(b.latest)
+	}
+	return a.path < b.path
+}
+
+func (m *appModel) entry(value, name, path string) projectEntry {
+	return projectEntry{value: value, name: oneLine(name), path: path, shortPath: oneLine(shortenHome(path, m.home))}
+}
+
+func (p *projectEntry) add(dir *projectEntry) {
+	p.count += dir.count
+	if dir.latest.After(p.latest) {
+		p.latest = dir.latest
+	}
+}
+
+// projectGroup builds the rows for one directory or one repository.
+func (m *appModel) projectGroup(key string, dirs []*projectEntry) projectGroup {
+	repo, isRepo := strings.CutPrefix(key, repoScope)
+	main := m.repos[repo]
+	var group projectGroup
+	switch {
+	case !isRepo:
+		group.projectEntry = m.entry(key, projectName(key), key)
+	case len(dirs) == 1:
+		group.projectEntry = m.entry(key, repoName(main), dirs[0].path)
+	default:
+		group.projectEntry = m.entry(key, repoName(main), main)
+	}
+	for _, dir := range dirs {
+		group.add(dir)
+	}
+	if !isRepo || len(dirs) == 1 {
+		return group
+	}
+	// Each distinct directory and worktree root can be chosen alone,
+	// unless it would show the same sessions as the repository.
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		for _, path := range []string{m.paths[dir.path].top, dir.path} {
+			if seen[path] {
+				continue
+			}
+			seen[path] = true
+			child := m.entry(dirScope+path, m.childName(path, main, m.paths[dir.path].top), path)
+			covered := 0
+			for _, other := range dirs {
+				if m.underDir(other.path, path) {
+					covered++
+					child.add(other)
+				}
+			}
+			if covered < len(dirs) {
+				group.children = append(group.children, child)
+			}
+		}
+	}
+	sort.SliceStable(group.children, func(i, j int) bool { return newerProject(group.children[i], group.children[j]) })
+	return group
+}
+
+// childName says where a directory sits: within the main checkout, or
+// within a linked worktree.
+func (m *appModel) childName(path, main, top string) string {
+	if path == main {
+		return "main checkout"
+	}
+	if top != main && path != top {
+		if rel, ok := strings.CutPrefix(path, top+string(filepath.Separator)); ok {
+			return projectName(top) + "/" + rel
+		}
+	}
+	if rel, ok := strings.CutPrefix(path, main+string(filepath.Separator)); ok && top == main {
+		return rel
+	}
+	return projectName(path)
 }
 
 // matchesTerms reports whether every term occurs in the name or short
@@ -136,6 +272,17 @@ func oneLine(s string) string {
 		}
 		return r
 	}, sanitizeText(s))
+}
+
+// selectFirstMatch skips rows shown only to place a match below them.
+func (m *appModel) selectFirstMatch() {
+	m.selCursor = 0
+	for i, o := range m.selectorOptions() {
+		if !o.context {
+			m.selCursor = i
+			return
+		}
+	}
 }
 
 func (m *appModel) onProjectSelectorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -169,7 +316,7 @@ func (m *appModel) onProjectSelectorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 		}
 	case "backspace":
 		if trimLastRune(&m.selQuery) {
-			m.selCursor = 0
+			m.selectFirstMatch()
 		}
 	default:
 		m.insertText(msg.Text)
@@ -181,8 +328,12 @@ func (m *appModel) onProjectSelectorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 // shows. The height follows the unfiltered list so typing never resizes it.
 func (m *appModel) projectSelectorSize() (height, rows int) {
 	_, h, _, _ := m.viewport()
-	height = min(h, len(m.projects())+2+6) // two fixed rows, then chrome
-	return height, max(1, height-6)        // border, title, query, rule, hint
+	total := 2 // All projects and Current project
+	for _, group := range m.projects() {
+		total += 1 + len(group.children)
+	}
+	height = min(h, total+6)
+	return height, max(1, height-6) // border, title, query, rule, hint
 }
 
 func (m *appModel) viewProjectSelector(w, h int) string {
@@ -191,7 +342,11 @@ func (m *appModel) viewProjectSelector(w, h int) string {
 	for _, o := range options {
 		countW = max(countW, lipgloss.Width(sessionCount(o.count)))
 	}
-	names, paths := projectColumns(options, max(1, w-2-countW-2))
+	branch := "└ "
+	if m.ascii {
+		branch = "- "
+	}
+	names, paths := projectColumns(options, max(1, w-2-countW-2), branch)
 	var lines []string
 	for i, o := range options {
 		marker := "  "
@@ -237,12 +392,15 @@ func sessionCount(n int) string {
 
 // projectColumns fits each row's name and path into avail cells, keeping
 // rows that would otherwise read the same apart.
-func projectColumns(options []selectorOption, avail int) (names, paths []string) {
+func projectColumns(options []selectorOption, avail int, branch string) (names, paths []string) {
 	names, paths = make([]string, len(options)), make([]string, len(options))
 	widths := make([]int, len(options))
 	seen := map[string][]int{}
 	for i, o := range options {
 		name := o.name
+		if o.sub {
+			name = "  " + branch + name
+		}
 		if o.note == "current" {
 			name += " (current)"
 		}
