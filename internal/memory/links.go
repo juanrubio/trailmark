@@ -51,10 +51,11 @@ func describeLink(path, inside, advice string, opts Options) string {
 }
 
 const (
-	claudeLinkAdvice = " If it holds Markdown notes directly, add it as a claude-code memory root in Settings. Notes read that way are not tied to a project, so project exclusions do not cover them."
-	codexRootAdvice  = " To read it, add it as a codex memory root in Settings."
-	codexNotesAdvice = " If it holds Markdown notes directly, add it as a codex memory root in Settings."
-	rolloutLinkNote  = " Rollout summaries are read only from a real folder inside the memories directory: added as a memory root they would lose their recorded project, which project exclusions rely on."
+	claudeLinkAdvice        = " If it holds Markdown notes directly, add it as a claude-code memory root in Settings. Notes read that way are not tied to a project, so project exclusions do not cover them."
+	claudeProjectLinkAdvice = " If it has a memory subfolder, add that as a claude-code memory root in Settings. Notes read that way are not tied to a project, so project exclusions do not cover them."
+	codexRootAdvice         = " To read it, add it as a codex memory root in Settings."
+	codexNotesAdvice        = " If it holds Markdown notes directly, add it as a codex memory root in Settings."
+	rolloutLinkNote         = " Rollout summaries are read only from a real folder inside the memories directory: added as a memory root they would lose their recorded project, which project exclusions rely on."
 )
 
 // describeCodexLink reports only links in places the Codex layout
@@ -71,7 +72,7 @@ func describeCodexLink(memDir, path string, opts Options) string {
 		return describeLink(path, "", codexRootAdvice, opts)
 	case parts[0] == "rollout_summaries":
 		return describeLink(path, "", rolloutLinkNote, opts)
-	case parts[0] == "extensions" && len(parts) == 3 && parts[2] == "notes":
+	case parts[0] == "extensions" && len(parts) >= 3 && parts[2] == "notes":
 		return describeLink(path, "", codexNotesAdvice, opts)
 	case parts[0] == "extensions" && len(parts) < 3:
 		return describeLink(path, "", "", opts)

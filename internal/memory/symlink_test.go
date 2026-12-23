@@ -152,3 +152,63 @@ func TestSymlinkedWholeCodexMemoriesFolder(t *testing.T) {
 		t.Errorf("adding the target as a root did not read it: %+v", added.Entries)
 	}
 }
+
+func TestSymlinkedClaudeProjectFolderIsReported(t *testing.T) {
+	dir := linkedTemp(t)
+	projects, target := filepath.Join(dir, "projects"), filepath.Join(dir, "elsewhere")
+	writeFile(t, filepath.Join(projects, "-work-a", "memory", "note.md"), "# Own\n")
+	writeFile(t, filepath.Join(target, "memory", "linked.md"), "# Linked\n")
+	link := filepath.Join(projects, "-work-b")
+	symlink(t, target, link)
+	roots := []memory.Root{{Provider: model.ProviderClaudeCode, Path: projects}}
+	cat := load(t, memory.Options{Roots: roots})
+	if got := skippedText(cat); !strings.Contains(got, link) || !strings.Contains(got, "memory subfolder") || len(cat.Entries) != 1 {
+		t.Errorf("entries=%d report=%q", len(cat.Entries), got)
+	}
+	// A project known from the sessions to be excluded is not named.
+	cat = load(t, memory.Options{
+		Roots:              roots,
+		ClaudeProjectByDir: map[string]string{link: "/work/b"},
+		Excluded:           func(p string) bool { return p == "/work/b" },
+	})
+	if got := skippedText(cat); got != "" {
+		t.Errorf("excluded project's link reported: %q", got)
+	}
+}
+
+func TestSymlinksOfExcludedClaudeProjectsAreNotNamed(t *testing.T) {
+	dir := linkedTemp(t)
+	projects, target := filepath.Join(dir, "projects"), filepath.Join(dir, "hidden-target")
+	writeFile(t, filepath.Join(target, "a.md"), "# A\n")
+	// A loose note makes the root itself a store, walked a second time.
+	writeFile(t, filepath.Join(projects, "loose.md"), "# Loose\n")
+	writeFile(t, filepath.Join(projects, "-work-secret", "s.jsonl"), "{\"cwd\":\"/work/secret\"}\n")
+	symlink(t, target, filepath.Join(projects, "-work-secret", "memory"))
+	excluded := func(p string) bool { return p == "/work/secret" }
+	roots := []memory.Root{{Provider: model.ProviderClaudeCode, Path: projects}}
+	if got := skippedText(load(t, memory.Options{Roots: roots, Excluded: excluded})); got != "" {
+		t.Errorf("excluded project's link reported: %q", got)
+	}
+	// Another project linking into an excluded project's folder.
+	writeFile(t, filepath.Join(projects, "-work-hidden", "s.jsonl"), "{\"cwd\":\"/work/secret\"}\n")
+	writeFile(t, filepath.Join(projects, "-work-hidden", "memory", "h.md"), "# H\n")
+	symlink(t, filepath.Join(projects, "-work-hidden", "memory"), filepath.Join(projects, "-work-pub", "memory"))
+	if got := skippedText(load(t, memory.Options{Roots: roots, Excluded: excluded})); strings.Contains(got, "-work-hidden") {
+		t.Errorf("excluded project named as a target: %q", got)
+	}
+}
+
+func TestSymlinkedSubfolderOfExtensionNotesIsReported(t *testing.T) {
+	dir := linkedTemp(t)
+	mem := filepath.Join(dir, "memories")
+	writeFile(t, filepath.Join(mem, "extensions", "x", "notes", "own.md"), "# Own\n")
+	link := filepath.Join(mem, "extensions", "x", "notes", "sub")
+	symlink(t, filepath.Join(dir, "elsewhere"), link)
+	if err := os.MkdirAll(filepath.Join(dir, "elsewhere"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cat := load(t, memory.Options{Roots: []memory.Root{{Provider: model.ProviderCodex, Path: mem}}})
+	if got := skippedText(cat); !strings.Contains(got, link) {
+		t.Errorf("report = %q", got)
+	}
+}

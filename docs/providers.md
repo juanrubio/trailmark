@@ -233,7 +233,8 @@ target, or says that it is broken or loops; the source itself still
 loads. A link or target covered by an exclusion is not mentioned.
 Adding the target as a memory root is suggested only where that reads
 it as intended: a Claude memory folder or a subfolder of one (its
-notes are then not tied to a project), a whole Codex `memories` folder,
+notes are then not tied to a project), the `memory` subfolder of a
+linked Claude project folder, a whole Codex `memories` folder,
 or an extension's `notes` folder. A linked `rollout_summaries` folder
 is reported without that suggestion, because summaries read outside a
 memories directory lose their recorded project.
