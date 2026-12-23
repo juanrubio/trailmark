@@ -24,6 +24,39 @@ import (
 // indexed rows. Bumping it forces a reindex of unchanged files.
 const ParserVersion = 4
 
+// Every search row is stored under its message's id, because an FTS5
+// table can only be narrowed by rowid without reading all of it.
+// deleteTranscriptStmts drop one source's rows, search rows first
+// while the ids are still known. Each takes the source path.
+var deleteTranscriptStmts = []string{
+	`DELETE FROM messages_fts WHERE rowid IN (SELECT id FROM messages WHERE source_path = ?)`,
+	`DELETE FROM messages WHERE source_path = ?`,
+}
+
+// The id is declared so VACUUM cannot renumber it away from the
+// search rows. Both statements take the table name.
+const (
+	messagesTable = `CREATE TABLE IF NOT EXISTS %s (
+		id INTEGER PRIMARY KEY,
+		source_path TEXT NOT NULL,
+		seq INTEGER NOT NULL,
+		role TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		text TEXT NOT NULL,
+		ts INTEGER,
+		line INTEGER NOT NULL,
+		record_id TEXT NOT NULL DEFAULT '',
+		UNIQUE (source_path, seq)
+	)`
+	ftsTable = `CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(text, source_path UNINDEXED, seq UNINDEXED, kind UNINDEXED)`
+)
+
+// schemaVersion is stored in PRAGMA user_version.
+const schemaVersion = 1
+
+// beforeMigrationCommit lets tests interrupt a migration.
+var beforeMigrationCommit func() error
+
 // Index is the derived-data store.
 type Index struct {
 	path string
@@ -89,18 +122,8 @@ func (ix *Index) migrate(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS sessions_by_activity ON sessions(last_activity DESC)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS sessions_identity ON sessions(provider, native_id, source_path)`,
-		`CREATE TABLE IF NOT EXISTS messages (
-			source_path TEXT NOT NULL,
-			seq INTEGER NOT NULL,
-			role TEXT NOT NULL,
-			kind TEXT NOT NULL,
-			text TEXT NOT NULL,
-			ts INTEGER,
-			line INTEGER NOT NULL,
-			record_id TEXT NOT NULL DEFAULT '',
-			PRIMARY KEY (source_path, seq)
-		)`,
-		`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(text, source_path UNINDEXED, seq UNINDEXED, kind UNINDEXED)`,
+		fmt.Sprintf(messagesTable, "messages"),
+		ftsTable,
 	}
 	for _, stmt := range stmts {
 		if _, err := ix.db.ExecContext(ctx, stmt); err != nil {
@@ -116,7 +139,55 @@ func (ix *Index) migrate(ctx context.Context) error {
 	if _, err := ix.db.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 		return fmt.Errorf("migrate metadata: %w", err)
 	}
+	if err := ix.linkSearchRows(ctx); err != nil {
+		return fmt.Errorf("migrate search rows: %w", err)
+	}
 	return nil
+}
+
+// linkSearchRows upgrades a database whose search rows do not share
+// their message's id. It copies the stored messages, so no source log
+// is read again, and commits everything or nothing.
+func (ix *Index) linkSearchRows(ctx context.Context) error {
+	var version int
+	if err := ix.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version >= schemaVersion {
+		return err
+	}
+	tx, err := ix.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Writing first takes the write lock, so a second process waits
+	// here and then sees the new version.
+	if _, err := tx.ExecContext(ctx, `UPDATE meta SET value = value WHERE 0`); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version >= schemaVersion {
+		return err
+	}
+	const columns = `source_path, seq, role, kind, text, ts, line, record_id`
+	for _, stmt := range []string{
+		fmt.Sprintf(messagesTable, "messages_linked"),
+		`INSERT INTO messages_linked (` + columns + `) SELECT ` + columns + ` FROM messages ORDER BY source_path, seq`,
+		`DROP TABLE messages`,
+		`ALTER TABLE messages_linked RENAME TO messages`,
+		`DROP TABLE messages_fts`,
+		ftsTable,
+		`INSERT INTO messages_fts (rowid, text, source_path, seq, kind)
+			SELECT id, text, source_path, seq, kind FROM messages WHERE text <> ''`,
+		fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion),
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	if beforeMigrationCommit != nil {
+		if err := beforeMigrationCommit(); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // GetMeta reads one metadata value; ok is false when unset.
@@ -166,11 +237,8 @@ func (ix *Index) Upsert(ctx context.Context, s *model.Session, size int64, mtime
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE source_path = ?`, s.SourcePath); err != nil {
-		return fmt.Errorf("clear messages %s: %w", s.SourcePath, err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE source_path = ?`, s.SourcePath); err != nil {
-		return fmt.Errorf("clear fts %s: %w", s.SourcePath, err)
+	if err := deleteTranscript(ctx, tx, s.SourcePath); err != nil {
+		return fmt.Errorf("clear transcript %s: %w", s.SourcePath, err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO sessions
 		(source_path, provider, native_id, store, title, purpose, purpose_origin, cwd, parent_id, forked_from, sidechain, started_at, last_activity, partial, parse_errors, file_size, file_mtime, parser_version,metadata_json)
@@ -193,23 +261,37 @@ func (ix *Index) Upsert(ctx context.Context, s *model.Session, size int64, mtime
 		return fmt.Errorf("prepare messages: %w", err)
 	}
 	defer msgStmt.Close()
-	ftsStmt, err := tx.PrepareContext(ctx, `INSERT INTO messages_fts (text, source_path, seq, kind) VALUES (?, ?, ?, ?)`)
+	ftsStmt, err := tx.PrepareContext(ctx, `INSERT INTO messages_fts (rowid, text, source_path, seq, kind) VALUES (?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare fts: %w", err)
 	}
 	defer ftsStmt.Close()
 	for _, m := range s.Messages {
-		if _, err := msgStmt.ExecContext(ctx, s.SourcePath, m.Seq, m.Role, m.Kind, m.Text, unixOrNil(m.Timestamp), m.Locator.Line, m.Locator.RecordID); err != nil {
+		res, err := msgStmt.ExecContext(ctx, s.SourcePath, m.Seq, m.Role, m.Kind, m.Text, unixOrNil(m.Timestamp), m.Locator.Line, m.Locator.RecordID)
+		if err != nil {
 			return fmt.Errorf("insert message %s#%d: %w", s.SourcePath, m.Seq, err)
 		}
 		if m.Text != "" {
-			if _, err := ftsStmt.ExecContext(ctx, m.Text, s.SourcePath, m.Seq, m.Kind); err != nil {
+			id, err := res.LastInsertId()
+			if err != nil {
+				return fmt.Errorf("message id %s#%d: %w", s.SourcePath, m.Seq, err)
+			}
+			if _, err := ftsStmt.ExecContext(ctx, id, m.Text, s.SourcePath, m.Seq, m.Kind); err != nil {
 				return fmt.Errorf("insert fts %s#%d: %w", s.SourcePath, m.Seq, err)
 			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit upsert %s: %w", s.SourcePath, err)
+	}
+	return nil
+}
+
+func deleteTranscript(ctx context.Context, tx *sql.Tx, sourcePath string) error {
+	for _, q := range deleteTranscriptStmts {
+		if _, err := tx.ExecContext(ctx, q, sourcePath); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -221,14 +303,11 @@ func (ix *Index) Remove(ctx context.Context, sourcePath string) error {
 		return fmt.Errorf("begin remove %s: %w", sourcePath, err)
 	}
 	defer tx.Rollback()
-	for _, q := range []string{
-		`DELETE FROM sessions WHERE source_path = ?`,
-		`DELETE FROM messages WHERE source_path = ?`,
-		`DELETE FROM messages_fts WHERE source_path = ?`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, sourcePath); err != nil {
-			return fmt.Errorf("remove %s: %w", sourcePath, err)
-		}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE source_path = ?`, sourcePath); err != nil {
+		return fmt.Errorf("remove %s: %w", sourcePath, err)
+	}
+	if err := deleteTranscript(ctx, tx, sourcePath); err != nil {
+		return fmt.Errorf("remove %s: %w", sourcePath, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit remove %s: %w", sourcePath, err)
