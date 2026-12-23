@@ -1,22 +1,10 @@
 package memory
 
 import (
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
 )
-
-// relatedProjectDir mirrors the session list's current-project
-// matching: the same directory, or one nested inside the other.
-func relatedProjectDir(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	return a == b ||
-		strings.HasPrefix(a, b+string(filepath.Separator)) ||
-		strings.HasPrefix(b, a+string(filepath.Separator))
-}
 
 // FilterEntries returns entries matching f, sorted by modification
 // time descending, then title ascending, then ID.
@@ -47,8 +35,10 @@ func FilterEntries(c *Catalog, f Filter) []Entry {
 				continue
 			}
 		default:
-			matches := e.ProjectCWD == f.Project ||
-				(f.ProjectRelated && relatedProjectDir(e.ProjectCWD, f.Project))
+			matches := e.ProjectCWD == f.Project
+			if f.ProjectMatch != nil {
+				matches = f.ProjectMatch(e.ProjectCWD)
+			}
 			if !matches && e.ProjectEvidence != "global" {
 				continue
 			}

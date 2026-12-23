@@ -112,11 +112,9 @@ type Filter struct {
 	Project    string         // "" = all, "unknown" = empty cwd, else exact cwd plus global entries
 	Categories []Category     // empty = all
 	Text       string         // case-insensitive title/description/heading contains
-	// ProjectRelated widens an exact Project match to directories
-	// nested either way (the session list's Current project
-	// semantics, where a session recorded in a repo subdirectory
-	// belongs to the repo root's scope).
-	ProjectRelated bool
+	// ProjectMatch, when set, decides which recorded directories
+	// belong to Project in place of exact equality.
+	ProjectMatch func(cwd string) bool
 }
 
 // Match groups search hits by entry.
