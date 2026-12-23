@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-20T10:00:00Z","type":"session_meta","payload":{"id":"019d0000-0000-7000-8000-00000000000c","timestamp":"2026-12-20T10:00:00Z","cwd":"/work/child","parent_thread_id":"019d0000-0000-7000-8000-00000000000a","forked_from_id":"019d0000-0000-7000-8000-00000000000a","git":{"branch":"child-branch"}}}
+{"timestamp":"2026-12-20T10:00:00Z","type":"session_meta","payload":{"id":"019d0000-0000-7000-8000-00000000000a","timestamp":"2026-12-19T09:00:00Z","cwd":"/work/parent","git":{"branch":"parent-branch"}}}
+{"timestamp":"2026-12-20T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Synthetic child task"}]}}
