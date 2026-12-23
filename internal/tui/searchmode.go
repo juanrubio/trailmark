@@ -257,6 +257,7 @@ func (m *appModel) selectSession(sourcePath string) bool {
 		for _, s := range m.sessions {
 			if s.Provider == target.Provider && s.Store == target.Store && s.ID == target.ParentID {
 				m.expanded[s.SourcePath] = true
+				m.invalidateCards()
 			}
 		}
 	}

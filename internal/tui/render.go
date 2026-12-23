@@ -207,36 +207,30 @@ func (m *appModel) panel(content string, w, h int) string {
 	return style.Render(fitPane(content, max(1, w-4), max(1, h-2)))
 }
 
-// renderList renders the day-grouped card list into h lines.
+// renderList renders the day-grouped card list into h lines, building
+// only the cards that fall inside them.
 func (m *appModel) renderList(w, h int) string {
-	cards := m.cards()
-	if len(cards) == 0 {
+	list := m.list()
+	if len(list.cards) == 0 {
 		return m.emptyState(w)
 	}
 	now := m.now()
+	from, to, first := list.window(m.sel, h)
 	var lines []string
-	selectedLine := 0
-	prevDay := "\x00"
-	for i, c := range cards {
-		day := "unknown"
-		if c.row.LastActivity != nil {
-			day = c.row.LastActivity.Format("2006-01-02")
-		}
-		if !c.child && day != prevDay {
-			if len(lines) > 0 {
+	for i := first; i < len(list.cards) && list.start[i] < to; i++ {
+		c := list.cards[i]
+		if list.heading[i] {
+			if i > 0 {
 				lines = append(lines, "")
 			}
 			label := dayHeading(c.row.LastActivity, now)
 			lines = append(lines, m.styles().muted.Render(label)+" "+m.rule(max(0, w-lipgloss.Width(label)-1)))
-			prevDay = day
-		}
-		if i == m.sel {
-			selectedLine = len(lines)
 		}
 		lines = append(lines, m.cardLines(c, i == m.sel, w)...)
 		lines = append(lines, "")
 	}
-	return windowLines(lines, selectedLine, h)
+	offset := list.start[first]
+	return strings.Join(lines[from-offset:to-offset], "\n")
 }
 
 func (m *appModel) cardLines(c card, selected bool, w int) []string {

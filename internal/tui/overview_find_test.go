@@ -101,6 +101,7 @@ func TestOverviewFindAcrossWraps(t *testing.T) {
 		m.width, m.height = 40, 24
 		if path {
 			m.sessions[0].CWD = "/fictional/" + strings.Repeat("directory", 12) + "/final"
+			m.invalidateCards() // rows are never edited in place outside tests
 		}
 		send(m, "enter")
 		query := "silver bridge"

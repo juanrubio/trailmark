@@ -17,8 +17,11 @@ type card struct {
 }
 
 // visibleSessions applies time, harness, project, and text filters
-// by intersection. Order stays newest-activity first.
-func (m *appModel) visibleSessions() []index.SessionRow {
+// by intersection. Order stays newest-activity first. The result is
+// cached and must not be modified.
+func (m *appModel) visibleSessions() []index.SessionRow { return m.list().visible }
+
+func (m *appModel) filterSessions() []index.SessionRow {
 	var out []index.SessionRow
 	for _, s := range m.sessions {
 		if !m.inWindow(s) {
@@ -116,8 +119,10 @@ func matchesText(s index.SessionRow, q string) bool {
 // cards flattens visible sessions into selectable entries with
 // explicit children collapsed beneath their parent when the parent
 // is also visible. An orphaned child stays a labeled top-level card.
-func (m *appModel) cards() []card {
-	visible := m.visibleSessions()
+// The result is cached and must not be modified.
+func (m *appModel) cards() []card { return m.list().cards }
+
+func (m *appModel) buildCards(visible []index.SessionRow) []card {
 	identity := func(s index.SessionRow) string {
 		return string(s.Provider) + "|" + s.Store + "|" + s.ID
 	}

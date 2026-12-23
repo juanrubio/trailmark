@@ -273,6 +273,7 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 	case "e":
 		if c, ok := m.selected(); ok && c.childCount > 0 {
 			m.expanded[c.row.SourcePath] = !m.expanded[c.row.SourcePath]
+			m.invalidateCards()
 			m.clampSelection()
 			m.refreshDetail()
 		}

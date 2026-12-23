@@ -176,6 +176,7 @@ func (m *appModel) onPathsResolved(msg pathsResolvedMsg) {
 		m.paths[dir] = info
 	}
 	m.indexRepositories()
+	m.invalidateCards()
 	// Until the user acts, a scope nobody has replaced is still the
 	// launch default, and is decided again with the repositories known.
 	if !m.interacted && !m.manualProject && m.project == m.autoProject {
