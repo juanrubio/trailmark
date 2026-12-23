@@ -8,6 +8,8 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/juanrubio/trailmark/internal/memory"
 )
 
 const (
@@ -46,6 +48,43 @@ func (c *memCache[V]) put(key string, v V) {
 		delete(c.values, c.order[0])
 		c.order = c.order[1:]
 	}
+}
+
+// retain drops every value whose key keep rejects.
+func (c *memCache[V]) retain(keep func(key string) bool) {
+	c.order = slices.DeleteFunc(c.order, func(key string) bool {
+		if keep(key) {
+			return false
+		}
+		delete(c.values, key)
+		return true
+	})
+}
+
+// keepLayouts carries laid-out text over a refresh for entries whose
+// content did not change, so that the pane being read keeps its
+// layout and with it the reading position.
+func (st *memoriesState) keepLayouts(old, fresh *memory.Catalog) {
+	before := map[string]memShown{}
+	if old != nil {
+		for _, e := range old.Entries {
+			before[e.ID] = shownFrom(e)
+		}
+	}
+	var same []string // key prefixes of unchanged entries
+	if fresh != nil {
+		for _, e := range fresh.Entries {
+			if before[e.ID] == shownFrom(e) {
+				same = append(same, e.ID+"|")
+			}
+		}
+	}
+	keep := func(key string) bool {
+		return slices.ContainsFunc(same, func(prefix string) bool { return strings.HasPrefix(key, prefix) })
+	}
+	st.rendered.retain(keep)
+	st.plain.retain(keep)
+	st.rawLines.retain(keep)
 }
 
 func (c *memCache[V]) touch(key string) {

@@ -278,16 +278,14 @@ func (m *appModel) memDetail(w, h int) string {
 		return ""
 	}
 	lines := m.memDetailLines(e, w)
-	// Reveal the active search-match line once per navigation, then
-	// clamp scrolling the same way the overview does. Manual
-	// scrolling after the reveal must not snap back to the match.
-	if st.revealPending && st.activeLine > 0 {
-		for i, l := range lines {
-			if l.src == st.activeLine {
-				if i < st.detailScroll || i >= st.detailScroll+h {
-					st.detailScroll = max(0, i-h/2)
-				}
-				break
+	// Reveal the active match once per navigation, then clamp
+	// scrolling the same way the overview does. Manual scrolling
+	// after the reveal must not snap back to the match.
+	if mt := st.matchForSelected(); st.revealPending && st.activeLine > 0 && mt != nil {
+		if stops := m.matchStops(e, mt.Lines, w); len(stops) > 0 {
+			row := st.bodyStart + stops[st.currentStop(stops)].row
+			if row < st.detailScroll || row >= st.detailScroll+h {
+				st.detailScroll = max(0, row-h/2)
 			}
 		}
 		st.revealPending = false
