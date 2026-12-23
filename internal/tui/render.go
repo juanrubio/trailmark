@@ -135,6 +135,9 @@ func (m *appModel) renderFooter(w int) string {
 	if m.hasPending {
 		lines = append(lines, m.styles().accent.Render("New activity · ")+m.shortcutHints("", "R", "to refresh"))
 	}
+	if m.refreshRequested {
+		lines = append(lines, m.styles().path.Render("Refreshing sessions…"))
+	}
 	if m.notice != "" {
 		lines = append(lines, m.styles().path.Render(m.notice))
 	}
@@ -455,7 +458,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"/            Filter list or find in overview/transcript",
 		"[ / ]        Previous / next find match",
 		"e            Expand children / overview work / transcript tools",
-		"R            Apply refreshed session ordering",
+		"R            Refresh: apply new activity or rescan",
 		"t            Transcript at the latest exchange",
 		"T            Transcript at the initial request",
 		"J / K        Scroll transcript one rendered line down / up",

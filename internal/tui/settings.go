@@ -444,6 +444,7 @@ func (m *appModel) rescanCmd(apply bool) tea.Cmd {
 	}
 	m.applyNextScan = apply
 	m.scanSeq++
+	m.scansRunning++
 	id := m.scanSeq
 	if apply {
 		m.applyScanID = id
