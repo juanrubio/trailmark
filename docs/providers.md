@@ -7,6 +7,7 @@ than simulated.
 ## Claude Code
 
 - **Log location:** `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`
+  (and under `$CLAUDE_CONFIG_DIR/projects` when set)
 - **Record shape:** JSONL records with `type` (`user`, `assistant`,
   `attachment`, `system`, `summary`, `ai-title`, `custom-title`), shared `sessionId`, `cwd`,
   `timestamp`, `uuid`, and `parentUuid` fields. Message content is a
@@ -34,12 +35,16 @@ than simulated.
   - Resume: `claude --resume {id}`
   - Fork: `claude --resume {id} --fork-session`
   - Clean session: `claude` (launched in the recorded cwd)
+  - A session outside `~/.claude` is prefixed with
+    `CLAUDE_CONFIG_DIR=<home>` (see
+    [configuration.md](configuration.md#provider-homes-in-prepared-commands)).
 - **Unavailable:** launching or executing any of these from Trailmark
   (MVP prepares and copies commands only, in a later phase).
 
 ## Codex
 
 - **Log location:** `~/.codex/sessions/YYYY/MM/DD/rollout-<timestamp>-<id>.jsonl`
+  (and under `$CODEX_HOME/sessions` when set)
 - **Record shape:** first record `session_meta` with `id`, `timestamp`,
   `cwd`, `originator`, `cli_version`, and optional `git`,
   `forked_from_id`, and `parent_thread_id`; later `response_item`
@@ -73,6 +78,9 @@ than simulated.
   - Resume: `codex resume {id}`
   - Fork: `codex fork {id}`
   - Clean session: `codex` (launched in the recorded cwd)
+  - A session outside `~/.codex` is prefixed with `CODEX_HOME=<home>`
+    (see
+    [configuration.md](configuration.md#provider-homes-in-prepared-commands)).
 - **Unavailable:** launching or executing any of these from Trailmark.
 
 ## Antigravity CLI (`agy`)

@@ -734,7 +734,8 @@ func (m *appModel) openSheet(action continuation.Action) {
 		return
 	}
 	capability := m.deps.caps[c.row.Provider]
-	prepared := continuation.Prepare(action, capability, c.row.Provider, c.row.ID, c.row.CWD, c.row.Purpose)
+	prepared := continuation.Prepare(action, capability, c.row.Provider, c.row.ID, c.row.CWD, c.row.Purpose,
+		continuation.HomeEnv(c.row.Provider, c.row.Store))
 	prepared = continuation.RestrictSubagent(prepared, c.row.ParentID)
 	m.sheet = &prepared
 	m.sheetState = ""

@@ -70,7 +70,8 @@ func IndexPath() (string, error) {
 	return filepath.Join(dir, "index.db"), nil
 }
 
-// DefaultRoots returns the known native log locations that exist on disk.
+// DefaultRoots returns the known native log locations that exist on
+// disk, including those under CODEX_HOME and CLAUDE_CONFIG_DIR.
 func DefaultRoots() []Root {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -81,6 +82,12 @@ func DefaultRoots() []Root {
 		{Provider: model.ProviderClaudeCode, Path: filepath.Join(home, ".claude", "projects")},
 		{Provider: model.ProviderCodex, Path: filepath.Join(home, ".codex", "sessions")},
 		{Provider: model.ProviderAgy, Path: filepath.Join(home, ".gemini", "antigravity-cli", "brain")},
+	}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		candidates = append(candidates, Root{Provider: model.ProviderClaudeCode, Path: filepath.Join(dir, "projects")})
+	}
+	if dir := os.Getenv("CODEX_HOME"); dir != "" {
+		candidates = append(candidates, Root{Provider: model.ProviderCodex, Path: filepath.Join(dir, "sessions")})
 	}
 	for _, c := range candidates {
 		if info, err := os.Stat(c.Path); err == nil && info.IsDir() {
