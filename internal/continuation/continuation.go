@@ -50,8 +50,8 @@ var DirExists = func(path string) bool {
 
 // Prepare builds the sheet content for one action and session. The
 // target directory is always the session's recorded cwd; no other
-// directory is ever substituted. env holds assignments, as returned by
-// HomeEnv, to set for the native command.
+// directory is ever substituted. env holds command prefixes, as returned
+// by HomeEnv, that set up the native command's environment.
 func Prepare(action Action, cap model.Capability, provider model.Provider, sessionID, cwd, purpose string, env ...string) Prepared {
 	p := Prepared{
 		Action:    action,
@@ -114,8 +114,8 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 	return p
 }
 
-// HomeEnv returns the assignment a command needs to reach the provider
-// home holding a session with this store, or "" when none is needed.
+// HomeEnv returns the prefix a command needs to reach the provider home
+// holding a session with this store, or "" when none is needed.
 // It is needed when that home is not the provider's default, or when
 // Trailmark's own environment points somewhere else.
 //
@@ -175,6 +175,13 @@ func HomeEnv(action Action, provider model.Provider, store string, roots []confi
 	canon := config.Canonical(home)
 	if canon == config.Canonical(defaultHome) && (current == "" || config.Canonical(current) == canon) {
 		return "", ""
+	}
+	// Claude Code keeps its state in ~/.claude.json only while the
+	// variable is unset: naming ~/.claude would move it inside that
+	// directory, so the variable is cleared instead. env -u is not in
+	// POSIX, but GNU, BSD and macOS env all have it.
+	if provider == model.ProviderClaudeCode && canon == config.Canonical(defaultHome) {
+		return "env -u " + variable, ""
 	}
 	if fromRoot {
 		rootHome = home

@@ -41,6 +41,9 @@ than simulated.
     `<home>/projects`), because the tool loads settings, hooks, and MCP
     servers from it (see
     [configuration.md](configuration.md#provider-homes-in-prepared-commands)).
+  - A session in `~/.claude` while `CLAUDE_CONFIG_DIR` points elsewhere
+    is prefixed with `env -u CLAUDE_CONFIG_DIR`, not set to the default:
+    the two keep their state in different files.
 - **Unavailable:** launching or executing any of these from Trailmark
   (MVP prepares and copies commands only, in a later phase).
 
