@@ -61,6 +61,8 @@ The header includes a **Harness** selector alongside time and project. Press `h`
 
 The active selection remains visible in the header and combines with existing time, project, and text filters. Opening a session or returning from its transcript preserves the selection. Cross-session content search uses the same harness scope. **All harnesses** clears only this filter; a zero-result combination explains which filters are active and lets the user adjust them.
 
+When the `/` filter matches nothing in the current scope but matches elsewhere, say how many sessions match outside it, name the filter text, project, harness, and time window, and offer **Tab**. Tab keeps the text and widens project, harness, and time together to All projects, All harnesses, and All time, showing exactly the promised count. It works while typing, where printable keys are text, and after Enter. When nothing matches anywhere, say so and offer no widening.
+
 ### Wide layout: 110 content columns or more
 
 The list takes about 45% of the inner content width and the overview takes the rest. With the normal two-column side gutters, this layout starts at 114 terminal columns. Selecting another card updates the overview without opening a new screen. This wireframe uses fictional session content; it shows information placement rather than exact terminal dimensions.
@@ -193,7 +195,7 @@ Show only relevant keys in each view, with full help available through `?`. A fo
 | `J` / `K` | No action in the session list. | Scroll transcript text down/up by one rendered line. |
 | Page Down / Page Up | Page the focused overview. | Page transcript text down/up across the full session. |
 | Enter | Focus/open selected overview. | Open the selected search result at its matching passage. |
-| Tab / Shift-Tab | Wide layout: switch focus between list and overview. Narrow layout: no action, as only one pane is visible. | Move between available controls. |
+| Tab / Shift-Tab | Wide layout: switch focus between list and overview. Narrow layout: no action, as only one pane is visible. Tab first widens the scope when the list filter offers it. | Move between available controls. |
 | Esc | Close input/sheet, then return from overview to list. | Return to the originating overview/results with state preserved. |
 | `p` | Project selector, including All projects and Current project; type to filter. | Available through help/menu if needed. |
 | `w` | Time-window selector. | Scope selector in cross-session results. |
@@ -346,7 +348,7 @@ when no report arrives. No-color mode leaves background painting disabled.
 | No sessions in the automatic seven-day scope | Try 30 days, then All time; show the chosen scope in the header. If no sessions exist at any age, retain the empty state and source-status actions. |
 | No sessions in an explicitly selected window | Keep the chosen window and show its empty state with scope/source-status actions. |
 | No configured/detected sources | **No session sources found** with Add root and source settings. |
-| No metadata filter matches | The active filter and Clear filter; preserve the selected scope. |
+| No metadata filter matches | The filter and active scope; when other scopes match, their count and Tab to widen (section 3). The scope changes only on request. |
 | No transcript-content matches | Active project/time/harness scope, edit query, and broaden scope actions. |
 | Some logs cannot be parsed | Valid sessions remain visible; a compact partial-coverage notice opens source details. |
 | Source temporarily unavailable | Cached cards labeled stale, last successful scan visible, unavailable source actions explained. |
