@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/model"
@@ -71,6 +72,11 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 		p.Title = "Clean session"
 		p.History = "Starts a new conversation with no inherited history in the same directory. Normal provider and project configuration still applies; no transcript or copied context is attached."
 	}
+	// Checked before any reason that quotes a value.
+	if value := unsafeValue(sessionID, cwd, env); value != "" {
+		p.Reason = "The " + value + " contains control or text-direction characters, so no command is prepared. Changing them would target something else."
+		return p
+	}
 	if cwd == "" {
 		p.Reason = "No working directory was recorded for this session, so no target directory can be shown or used."
 		return p
@@ -112,6 +118,29 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 	p.Command = "cd -- " + ShellQuote(cwd) + " && " + cmd
 	p.Available = true
 	return p
+}
+
+// HasUnsafeRunes reports whether s holds a control character (C0, DEL
+// or C1) or a bidirectional embedding, override or isolate. Such text
+// can act on a terminal it is pasted into, or read differently from
+// what it does.
+func HasUnsafeRunes(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
+	})
+}
+
+// unsafeValue names the first command input holding unsafe runes.
+func unsafeValue(sessionID, cwd string, env []string) string {
+	switch {
+	case HasUnsafeRunes(sessionID):
+		return "session ID"
+	case HasUnsafeRunes(cwd):
+		return "recorded working directory"
+	case slices.ContainsFunc(env, HasUnsafeRunes):
+		return "provider home path"
+	}
+	return ""
 }
 
 // HomeEnv returns the prefix a command needs to reach the provider home
