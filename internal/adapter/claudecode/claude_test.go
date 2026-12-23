@@ -166,3 +166,37 @@ func TestSidechainOutsideSubagentsDirectoryIsUnchanged(t *testing.T) {
 		t.Errorf("ID=%q ParentID=%q Store=%q Sidechain=%v, want the previous behaviour", s.ID, s.ParentID, s.Store, s.Sidechain)
 	}
 }
+
+func TestNativeTitlePrecedence(t *testing.T) {
+	const (
+		user    = `{"type":"user","sessionId":"s","message":{"role":"user","content":"Synthetic request"}}`
+		summary = `{"type":"summary","summary":"From summary"}`
+		aiOld   = `{"type":"ai-title","sessionId":"s","aiTitle":"Old AI title"}`
+		aiNew   = `{"type":"ai-title","sessionId":"s","aiTitle":"New AI title"}`
+		aiEmpty = `{"type":"ai-title","sessionId":"s","aiTitle":""}`
+		custom  = `{"type":"custom-title","sessionId":"s","customTitle":"Chosen by user"}`
+		cEmpty  = `{"type":"custom-title","sessionId":"s","customTitle":""}`
+	)
+	cases := map[string]struct {
+		lines []string
+		want  string
+	}{
+		"ai-title":                  {[]string{user, aiOld, aiNew, aiEmpty}, "New AI title"},
+		"ai-title beats summary":    {[]string{aiOld, user, summary}, "Old AI title"},
+		"custom beats later others": {[]string{custom, user, aiNew, summary, cEmpty}, "Chosen by user"},
+		"summary alone":             {[]string{user, summary}, "From summary"},
+	}
+	for name, tc := range cases {
+		s := writeLog(t, filepath.Join(t.TempDir(), "s.jsonl"), strings.Join(tc.lines, "\n")+"\n")
+		if s.Title != tc.want || s.PurposeOrigin != model.OriginNativeTitle {
+			t.Errorf("%s: Title = %q (%s), want %q", name, s.Title, s.PurposeOrigin, tc.want)
+		}
+	}
+}
+
+func TestTitleOnlyLogIsASession(t *testing.T) {
+	s := writeLog(t, filepath.Join(t.TempDir(), "s.jsonl"), `{"type":"ai-title","aiTitle":"Only a title"}`+"\n")
+	if s.Title != "Only a title" {
+		t.Errorf("Title = %q", s.Title)
+	}
+}

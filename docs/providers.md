@@ -8,13 +8,16 @@ than simulated.
 
 - **Log location:** `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`
 - **Record shape:** JSONL records with `type` (`user`, `assistant`,
-  `attachment`, `system`, `summary`), shared `sessionId`, `cwd`,
+  `attachment`, `system`, `summary`, `ai-title`, `custom-title`), shared `sessionId`, `cwd`,
   `timestamp`, `uuid`, and `parentUuid` fields. Message content is a
   string or an array of `text`, `tool_use`, and `tool_result` blocks.
-- **Native title:** a `summary` record's `summary` field when present;
-  otherwise the first substantive user request is used as a labeled
-  request excerpt. No native title was present in the sampled local
-  corpus, so titles are treated as optional.
+- **Native title:** in order of precedence, `customTitle` from a
+  `custom-title` record (set by the user), `aiTitle` from an `ai-title`
+  record, then `summary` from a `summary` record. Within a kind the
+  latest non-empty value wins. Without any, the first substantive user
+  request is used as a labeled request excerpt. `ai-title` records have
+  been observed in logs; `custom-title` is known from the installed
+  Claude Code but has not been observed in a log.
 - **Relationships:** `isSidechain` marks sidechain sessions. No
   session-level fork or parent field was observed, so no relationship
   is inferred from message-level `parentUuid` values.
