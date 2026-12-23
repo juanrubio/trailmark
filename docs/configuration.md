@@ -26,14 +26,34 @@ environment variable overrides the config directory.
   `codex`, or `agy`. Defaults are detected automatically:
   `~/.claude/projects` for Claude Code, `~/.codex/sessions` for
   Codex, and `~/.gemini/antigravity-cli/brain` for Antigravity (`agy`).
+  `CODEX_HOME` adds `$CODEX_HOME/sessions` and `CLAUDE_CONFIG_DIR`
+  adds `$CLAUDE_CONFIG_DIR/projects` as further default roots, when
+  those directories exist; a directory already listed is not repeated.
   Set `disable_default_roots` to `true` to scan only the
-  configured roots — this is also how a default root is removed.
+  configured roots — this is also how a default root is removed, and
+  it turns off the variable-derived ones too.
 - `exclusions` are absolute paths matched on a path boundary. An
   exclusion applies both to source-log paths and to a session's
   recorded working directory (project exclusion). Excluded
   transcripts are never indexed, and applying an exclusion removes
   any already-derived index rows for it. Source logs are never
   modified.
+
+## Provider homes in prepared commands
+
+A session's provider home is read from where its log is stored
+(`<home>/sessions` for Codex, `<home>/projects/<project>` for Claude
+Code). Resume, fork, and clean-session commands set `CODEX_HOME` or
+`CLAUDE_CONFIG_DIR` when that home is not the default (`~/.codex`,
+`~/.claude`), and also when the variable is set in Trailmark's own
+environment to a different home, for example:
+
+```sh
+cd -- /work/project && CODEX_HOME=/data/codex codex resume <id>
+```
+
+A log stored outside that layout, such as under a custom backup root,
+gets no variable.
 
 ## Memory roots
 

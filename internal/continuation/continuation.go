@@ -6,8 +6,11 @@ package continuation
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
@@ -44,8 +47,9 @@ var DirExists = func(path string) bool {
 
 // Prepare builds the sheet content for one action and session. The
 // target directory is always the session's recorded cwd; no other
-// directory is ever substituted.
-func Prepare(action Action, cap model.Capability, provider model.Provider, sessionID, cwd, purpose string) Prepared {
+// directory is ever substituted. env holds assignments, as returned by
+// HomeEnv, to set for the native command.
+func Prepare(action Action, cap model.Capability, provider model.Provider, sessionID, cwd, purpose string, env ...string) Prepared {
 	p := Prepared{
 		Action:    action,
 		TargetDir: cwd,
@@ -97,9 +101,62 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 	// Single-pass replacement: a crafted ID containing "{cwd}" must
 	// stay literal, never be re-substituted with the directory.
 	cmd := strings.NewReplacer("{id}", ShellQuote(sessionID), "{cwd}", ShellQuote(cwd)).Replace(template)
+	for _, assignment := range slices.Backward(env) {
+		if assignment != "" {
+			cmd = assignment + " " + cmd
+		}
+	}
 	p.Command = "cd -- " + ShellQuote(cwd) + " && " + cmd
 	p.Available = true
 	return p
+}
+
+// HomeEnv returns the assignment a command needs to reach the provider
+// home holding a session with this store, or "" when none is needed.
+// It is needed when that home is not the provider's default, or when
+// Trailmark's own environment points somewhere else. A store outside
+// the provider's layout names no home, so nothing is guessed.
+func HomeEnv(provider model.Provider, store string) string {
+	var variable, dotDir, subDir string
+	root := store
+	switch provider {
+	case model.ProviderCodex: // store is <home>/sessions
+		variable, dotDir, subDir = "CODEX_HOME", ".codex", "sessions"
+	case model.ProviderClaudeCode: // store is <home>/projects/<encoded>
+		variable, dotDir, subDir = "CLAUDE_CONFIG_DIR", ".claude", "projects"
+		root = filepath.Dir(store)
+	default:
+		return ""
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil || store == "" {
+		return ""
+	}
+	defaultHome := filepath.Join(userHome, dotDir)
+	current := os.Getenv(variable)
+
+	// Stores are resolved paths, so first match the homes we know by
+	// name, which may reach the store through a symlink.
+	home := ""
+	for _, known := range []string{defaultHome, current} {
+		if known != "" && config.Canonical(filepath.Join(known, subDir)) == config.Canonical(root) {
+			if home, err = filepath.Abs(known); err != nil {
+				return ""
+			}
+			break
+		}
+	}
+	if home == "" {
+		if filepath.Base(root) != subDir {
+			return ""
+		}
+		home = filepath.Dir(root)
+	}
+	canon := config.Canonical(home)
+	if canon == config.Canonical(defaultHome) && (current == "" || config.Canonical(current) == canon) {
+		return ""
+	}
+	return variable + "=" + ShellQuote(home)
 }
 
 // RestrictSubagent withdraws Resume and Fork from a Claude Code

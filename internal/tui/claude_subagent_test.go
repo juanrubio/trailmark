@@ -88,3 +88,15 @@ func TestClaudeSubagentsCollapseUnderParent(t *testing.T) {
 		t.Errorf("parent resume unavailable: %s", m.sheet.Reason)
 	}
 }
+
+func TestSheetCommandCarriesProviderHome(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
+	m := testModel(t)
+	m.sessions = []index.SessionRow{{SourcePath: "/alt/sessions/a.jsonl", Provider: model.ProviderCodex, ID: "a", CWD: "/work/x", Store: "/alt/sessions", LastActivity: at(15, 9)}}
+	m.sel = 0
+	m.openSheet(continuation.Resume)
+	if m.sheet == nil || m.sheet.Command != "cd -- /work/x && CODEX_HOME=/alt codex resume a" {
+		t.Fatalf("sheet = %+v", m.sheet)
+	}
+}
