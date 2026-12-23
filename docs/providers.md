@@ -128,6 +128,15 @@ Verified on 2026-12-23 against the local store and `agy --help`.
   native CLI fork, and provider memory-store browsing (Antigravity uses
   workspace rules files rather than a separate memory store).
 
+## Prepared commands
+
+The session ID and directory come from log content. If either one, or a
+provider home, contains a control character (C0 including newline and
+tab, DEL, or C1) or a bidirectional control (U+202A to U+202E, U+2066
+to U+2069), Resume, Fork, and Clean session are unavailable and the
+sheet says which value is affected. The value is not stripped or
+escaped, because that would target another directory or session.
+
 ## Injected user text
 
 The tools record some of their own text as user messages. It stays in

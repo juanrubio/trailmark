@@ -95,9 +95,9 @@ func TestSheetCommandCarriesProviderHome(t *testing.T) {
 	t.Setenv("CODEX_HOME", "")
 	m := testModel(t)
 	m.deps.snapshotConfig = func() *config.Config {
-		return &config.Config{Roots: []config.Root{{Provider: model.ProviderCodex, Path: "/alt\x1b[31m/sessions"}}}
+		return &config.Config{Roots: []config.Root{{Provider: model.ProviderCodex, Path: "/alt/sessions"}}}
 	}
-	store := "/alt\x1b[31m/sessions"
+	store := "/alt/sessions"
 	m.sessions = []index.SessionRow{{SourcePath: store + "/a.jsonl", Provider: model.ProviderCodex, ID: "a", CWD: "/work/x", Store: store, LastActivity: at(15, 9)}}
 	m.sel = 0
 	for _, action := range []continuation.Action{continuation.Resume, continuation.Fork, continuation.Clean} {
@@ -113,5 +113,21 @@ func TestSheetCommandCarriesProviderHome(t *testing.T) {
 		if got := strings.Contains(view, "This command uses the settings, hooks and MCP servers in /alt"); got != named {
 			t.Errorf("%s: notice shown = %v, want %v:\n%s", action, got, named, view)
 		}
+	}
+}
+
+func TestSheetRefusesProviderHomeWithControlCharacters(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
+	m := testModel(t)
+	const store = "/alt\x1b[31m/sessions"
+	m.deps.snapshotConfig = func() *config.Config {
+		return &config.Config{Roots: []config.Root{{Provider: model.ProviderCodex, Path: store}}}
+	}
+	m.sessions = []index.SessionRow{{SourcePath: "/logs/a.jsonl", Provider: model.ProviderCodex, ID: "a", CWD: "/work/x", Store: store, LastActivity: at(15, 9)}}
+	m.sel = 0
+	m.openSheet(continuation.Resume)
+	if m.sheet == nil || m.sheet.Available || m.sheet.ConfigHome != "" || !strings.Contains(m.sheet.Reason, "provider home") {
+		t.Fatalf("sheet = %+v, want the command refused", m.sheet)
 	}
 }
