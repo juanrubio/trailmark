@@ -59,6 +59,7 @@ type memoriesState struct {
 	// projects and clears it.
 	currentProject bool
 	catIdx         int
+	sessionScope   memScope // the session scope as of the last visit
 
 	filterText    string
 	filterPrev    string
@@ -103,25 +104,53 @@ type memoriesState struct {
 
 func (m *appModel) memoriesOpen() bool { return m.mem != nil && m.mem.open }
 
+// memScope is the session list's harness and resolved project.
+type memScope struct {
+	harness model.Provider
+	project string // "" = all, else a cwd
+	current bool   // project is the Current project root
+}
+
+func (m *appModel) memSessionScope() memScope {
+	s := memScope{harness: m.harness}
+	switch {
+	case m.project == "current":
+		if m.currentProjectAvailable() {
+			s.project, s.current = m.currentProjectRoot(), true
+		}
+	case m.project != "":
+		s.project = m.projectPath()
+	}
+	return s
+}
+
+// adoptScope takes over a session scope, starting at the top of the
+// list it selects. Filter and search text stay: they narrow within
+// whatever scope is shown.
+func (st *memoriesState) adoptScope(s memScope) {
+	st.sessionScope = s
+	st.harness, st.project, st.currentProject = s.harness, s.project, s.current
+	st.sel, st.detailScroll, st.activeLine = 0, 0, 0
+	st.detailOpen, st.focus = false, memFocusList
+	st.recomputeMatches()
+}
+
 // openMemories lazily creates the view, carrying the session list's
 // harness and project scope (without its date window), and starts
-// the first catalog load off the update path.
+// the first catalog load off the update path. Later visits adopt the
+// session scope only if it changed, so a scope chosen in Memories
+// lasts while Sessions stays where it was.
 func (m *appModel) openMemories() tea.Cmd {
+	scope := m.memSessionScope()
 	if m.mem == nil {
-		st := &memoriesState{open: true, harness: m.harness}
-		switch {
-		case m.project == "current":
-			if m.currentProjectAvailable() {
-				st.project = m.currentProjectRoot()
-				st.currentProject = true
-			}
-		case m.project != "":
-			st.project = m.projectPath()
-		}
-		m.mem = st
+		m.mem = &memoriesState{open: true}
+		m.mem.adoptScope(scope)
 		return m.loadMemoriesCmd()
 	}
 	m.mem.open = true
+	if scope != m.mem.sessionScope {
+		m.mem.adoptScope(scope)
+	}
 	if m.mem.catalog == nil && !m.mem.loading {
 		return m.loadMemoriesCmd()
 	}
@@ -714,6 +743,9 @@ func (m *appModel) followMemRef(e memory.Entry, action memRefAction) {
 		m.harness = ""
 		m.project = ""
 		m.filterText = ""
+		// Trailmark changed the session scope here, not the user:
+		// returning to Memories must find the same entry.
+		st.sessionScope = m.memSessionScope()
 		m.focus = focusList
 		m.overviewOpen = false
 		if m.selectSession(target.SourcePath) {
