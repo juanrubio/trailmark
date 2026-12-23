@@ -306,7 +306,7 @@ func (m *appModel) renderOverview(w, h int) string {
 	appendBlock(purpose, strings.Split(m.styles().purpose.Render(strings.Join(wrap(purpose, w), "\n")), "\n"), 0)
 	meta := projectName(row.CWD) + " · " + providerLabel(row.Provider)
 	if row.LastActivity != nil {
-		meta += " · " + row.LastActivity.Format("Mon 02 Jan 15:04")
+		meta += " · " + row.LastActivity.Format(dateLayout(*row.LastActivity, m.now(), "Mon 02 Jan")+" 15:04")
 	} else {
 		meta += " · date unknown"
 	}
