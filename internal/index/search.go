@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"strings"
@@ -33,10 +34,10 @@ type TranscriptMessage struct {
 // transcripts bounded in memory.
 func (ix *Index) TranscriptPage(ctx context.Context, sourcePath string, offset, limit int) ([]TranscriptMessage, int, error) {
 	var total int
-	if err := ix.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE source_path = ?`, sourcePath).Scan(&total); err != nil {
+	if err := ix.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE source_path = ?`, sourcePath).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count transcript %s: %w", sourcePath, err)
 	}
-	rows, err := ix.db.QueryContext(ctx, `SELECT seq, role, kind, text, ts, line, record_id FROM messages
+	rows, err := ix.reader.QueryContext(ctx, `SELECT seq, role, kind, text, ts, line, record_id FROM messages
 		WHERE source_path = ? ORDER BY seq ASC LIMIT ? OFFSET ?`, sourcePath, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("read transcript %s: %w", sourcePath, err)
@@ -62,7 +63,7 @@ func (ix *Index) TranscriptPage(ctx context.Context, sourcePath string, offset, 
 // plus the offset of the first returned message and the total.
 func (ix *Index) TranscriptAround(ctx context.Context, sourcePath string, seq, before, after int) ([]TranscriptMessage, int, int, error) {
 	var offset int
-	err := ix.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE source_path = ? AND seq < ?`,
+	err := ix.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE source_path = ? AND seq < ?`,
 		sourcePath, seq-before).Scan(&offset)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("locate transcript window %s: %w", sourcePath, err)
@@ -115,7 +116,7 @@ func (ix *Index) SearchInSession(ctx context.Context, sourcePath, query string) 
 	if match == "" {
 		return nil, nil
 	}
-	rows, err := ix.db.QueryContext(ctx, `SELECT seq FROM messages_fts
+	rows, err := ix.reader.QueryContext(ctx, `SELECT seq FROM messages_fts
 		WHERE messages_fts MATCH ? AND source_path = ? ORDER BY seq ASC`, match, sourcePath)
 	if err != nil {
 		return nil, fmt.Errorf("search in session: %w", err)
@@ -140,168 +141,188 @@ type ContentGroup struct {
 	ConvCount int // conversation-kind matches, counted exactly
 }
 
+// maxSearchPaths keeps one statement within SQLite's limit of 32766
+// bound values; each extra chunk repeats the full match.
+const maxSearchPaths = 30000
+
+// scoredHit is a hit plus the rowid its snippet is fetched by.
+type scoredHit struct {
+	SearchHit
+	id int64
+}
+
+type foundGroup struct {
+	group ContentGroup
+	hits  []scoredHit // best three, best first
+}
+
 // SearchContentScoped searches message text across the given
-// sessions only. Counts come from an exact GROUP BY so repetitive
-// sessions cannot hide others behind a global row window, and each
-// group keeps its three best snippets via a window function.
-// Ranking buckets bm25 scores so near-equal relevance counts as
-// comparable: conversation groups then beat tool-only groups, exact
-// rank orders within a bucket, and recency breaks final ties.
+// sessions only. One pass over the matches gives each session its
+// exact count and three best hits, so repetitive sessions cannot
+// hide others; snippets are then fetched by rowid for the groups
+// returned. Ranking buckets bm25 scores so near-equal relevance
+// counts as comparable: conversation groups then beat tool-only
+// groups, exact rank orders within a bucket, and recency breaks
+// final ties. Cancelling ctx stops the search.
 func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []string, limit int) ([]ContentGroup, error) {
 	match := BuildMatch(query)
 	if match == "" || len(paths) == 0 {
 		return nil, nil
 	}
-	type groupData struct {
-		group     ContentGroup
-		path      string
-		best      float64
-		hasBest   bool
-		convCount int
+	// One read transaction: a scan saving between the two queries
+	// must not change what a rowid points to.
+	tx, err := ix.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin content search: %w", err)
 	}
-	byPath := map[string]*groupData{}
-	var order []*groupData
-	get := func(path string) *groupData {
-		g, ok := byPath[path]
-		if !ok {
-			g = &groupData{path: path}
-			byPath[path] = g
-			order = append(order, g)
-		}
-		return g
-	}
-	for start := 0; start < len(paths); start += 400 {
-		end := start + 400
-		if end > len(paths) {
-			end = len(paths)
-		}
-		chunk := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
-		countArgs := make([]any, 0, len(chunk)+1)
-		countArgs = append(countArgs, match)
-		for _, pth := range chunk {
-			countArgs = append(countArgs, pth)
-		}
-		rows, err := ix.db.QueryContext(ctx, `SELECT source_path, kind, COUNT(*) FROM messages_fts
-			WHERE messages_fts MATCH ? AND source_path IN (`+placeholders+`) GROUP BY source_path, kind`, countArgs...)
-		if err != nil {
-			return nil, fmt.Errorf("scoped content search counts: %w", err)
-		}
-		for rows.Next() {
-			var path, kind string
-			var n int
-			if err := rows.Scan(&path, &kind, &n); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("scan scoped count: %w", err)
-			}
-			g := get(path)
-			g.group.Count += n
-			if kind == "message" {
-				g.convCount += n
-				g.group.ConvCount += n
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		hitRows, err := ix.db.QueryContext(ctx, `SELECT source_path, seq, kind, bm25(messages_fts) FROM messages_fts
-			WHERE messages_fts MATCH ? AND source_path IN (`+placeholders+`) ORDER BY bm25(messages_fts) LIMIT 5000`, countArgs...)
-		if err != nil {
-			return nil, fmt.Errorf("scoped content search hits: %w", err)
-		}
-		for hitRows.Next() {
-			var h SearchHit
-			if err := hitRows.Scan(&h.SourcePath, &h.Seq, &h.Kind, &h.Rank); err != nil {
-				hitRows.Close()
-				return nil, fmt.Errorf("scan scoped hit: %w", err)
-			}
-			g := get(h.SourcePath)
-			if len(g.group.Hits) < 3 {
-				g.group.Hits = append(g.group.Hits, h)
-			}
-			if !g.hasBest || h.Rank < g.best {
-				g.best, g.hasBest = h.Rank, true
-			}
-		}
-		hitRows.Close()
-		if err := hitRows.Err(); err != nil {
-			return nil, err
-		}
-	}
-	// Attach session rows only for discovered groups.
-	if len(order) > 0 {
-		discovered := make([]string, 0, len(order))
-		for path := range byPath {
-			discovered = append(discovered, path)
-		}
-		rowByPath, err := ix.sessionRowsByPaths(ctx, discovered)
+	defer tx.Rollback()
+
+	var found []*foundGroup
+	for start := 0; start < len(paths); start += maxSearchPaths {
+		chunk := paths[start:min(start+maxSearchPaths, len(paths))]
+		groups, err := matchGroups(ctx, tx, match, chunk)
 		if err != nil {
 			return nil, err
 		}
-		for _, g := range order {
-			if len(g.group.Hits) > 0 {
-				g.group.Row = rowByPath[g.group.Hits[0].SourcePath]
-			}
+		found = append(found, groups...)
+	}
+	discovered := make([]string, 0, len(found))
+	for _, g := range found {
+		discovered = append(discovered, g.hits[0].SourcePath)
+	}
+	rowByPath, err := sessionRowsByPaths(ctx, tx, discovered)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range found {
+		g.group.Row = rowByPath[g.hits[0].SourcePath]
+		for _, h := range g.hits {
+			g.group.Hits = append(g.group.Hits, h.SearchHit)
 		}
 	}
-	out := make([]ContentGroup, 0, len(order))
-	for _, g := range order {
+	sort.SliceStable(found, func(i, j int) bool { return ranksBefore(found[i].group, found[j].group) })
+	if limit > 0 && len(found) > limit {
+		found = found[:limit]
+	}
+	if err := addSnippets(ctx, tx, match, found); err != nil {
+		return nil, err
+	}
+	out := make([]ContentGroup, 0, len(found))
+	for _, g := range found {
 		out = append(out, g.group)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		bi, bj := bucket(bestRank(out[i])), bucket(bestRank(out[j]))
-		if bi != bj {
-			return bi < bj
-		}
-		ci, cj := hasConversation(out[i]), hasConversation(out[j])
-		if ci != cj {
-			return ci
-		}
-		ri, rj := bestRank(out[i]), bestRank(out[j])
-		if ri != rj {
-			return ri < rj
-		}
-		return after(out[i].Row.LastActivity, out[j].Row.LastActivity)
-	})
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
+	return out, nil
+}
+
+// matchGroups returns, per matching session in path order, its match
+// counts and three best hits without snippets.
+func matchGroups(ctx context.Context, tx *sql.Tx, match string, paths []string) ([]*foundGroup, error) {
+	args := make([]any, 0, len(paths)+1)
+	args = append(args, match)
+	for _, p := range paths {
+		args = append(args, p)
 	}
-	// Retained groups get their exact top hits with snippets in
-	// one query per group. Groups outside the global relevance
-	// window keep their exact counts and rank after window groups.
-	for gi := range out {
-		path := out[gi].Row.SourcePath
-		if path == "" && len(out[gi].Hits) > 0 {
-			path = out[gi].Hits[0].SourcePath
+	rows, err := tx.QueryContext(ctx, `WITH found AS MATERIALIZED (
+			SELECT rowid AS id, source_path, seq, kind, bm25(messages_fts) AS score FROM messages_fts
+			WHERE messages_fts MATCH ? AND source_path IN (`+placeholders(len(paths))+`)
+		), ranked AS (
+			SELECT *, row_number() OVER (PARTITION BY source_path ORDER BY score, id) AS place,
+				count(*) OVER (PARTITION BY source_path) AS total,
+				sum(kind = 'message') OVER (PARTITION BY source_path) AS conversation
+			FROM found
+		)
+		SELECT id, source_path, seq, kind, score, total, conversation FROM ranked
+		WHERE place <= 3 ORDER BY source_path, place`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("scoped content search: %w", err)
+	}
+	defer rows.Close()
+	var out []*foundGroup
+	for rows.Next() {
+		var h scoredHit
+		var total, conversation int
+		if err := rows.Scan(&h.id, &h.SourcePath, &h.Seq, &h.Kind, &h.Rank, &total, &conversation); err != nil {
+			return nil, fmt.Errorf("scan scoped hit: %w", err)
 		}
-		if path == "" {
-			continue
+		if len(out) == 0 || out[len(out)-1].hits[0].SourcePath != h.SourcePath {
+			out = append(out, &foundGroup{group: ContentGroup{Count: total, ConvCount: conversation}})
 		}
-		rows, err := ix.db.QueryContext(ctx, `SELECT seq, kind, snippet(messages_fts, 0, '[', ']', '…', 12), bm25(messages_fts)
-			FROM messages_fts WHERE messages_fts MATCH ? AND source_path = ? ORDER BY bm25(messages_fts) LIMIT 3`, match, path)
-		if err != nil {
-			return nil, fmt.Errorf("fetch group hits: %w", err)
-		}
-		var hits []SearchHit
-		for rows.Next() {
-			var h SearchHit
-			h.SourcePath = path
-			if err := rows.Scan(&h.Seq, &h.Kind, &h.Snippet, &h.Rank); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("scan group hit: %w", err)
-			}
-			hits = append(hits, h)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		if hits != nil {
-			out[gi].Hits = hits
-		}
+		g := out[len(out)-1]
+		g.hits = append(g.hits, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("scoped content search: %w", err)
 	}
 	return out, nil
+}
+
+// snippetQuery takes the match followed by n rowids.
+func snippetQuery(n int) string {
+	return `SELECT rowid, snippet(messages_fts, 0, '[', ']', '…', 12)
+		FROM messages_fts WHERE messages_fts MATCH ? AND rowid IN (` + placeholders(n) + `)`
+}
+
+// addSnippets fills in the snippets of the returned groups' hits.
+func addSnippets(ctx context.Context, tx *sql.Tx, match string, groups []*foundGroup) error {
+	args := []any{match}
+	target := map[int64]*SearchHit{}
+	for _, g := range groups {
+		for i, h := range g.hits {
+			args = append(args, h.id)
+			target[h.id] = &g.group.Hits[i]
+		}
+		// Without a limit there can be more hits than one statement
+		// binds, so fetch in batches.
+		if len(args) > maxSearchPaths {
+			if err := scanSnippets(ctx, tx, args, target); err != nil {
+				return err
+			}
+			args = args[:1]
+		}
+	}
+	if len(args) == 1 {
+		return nil
+	}
+	return scanSnippets(ctx, tx, args, target)
+}
+
+func scanSnippets(ctx context.Context, tx *sql.Tx, args []any, target map[int64]*SearchHit) error {
+	rows, err := tx.QueryContext(ctx, snippetQuery(len(args)-1), args...)
+	if err != nil {
+		return fmt.Errorf("fetch snippets: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var snippet string
+		if err := rows.Scan(&id, &snippet); err != nil {
+			return fmt.Errorf("scan snippet: %w", err)
+		}
+		if h := target[id]; h != nil {
+			h.Snippet = snippet
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("fetch snippets: %w", err)
+	}
+	return nil
+}
+
+func ranksBefore(a, b ContentGroup) bool {
+	if ba, bb := bucket(bestRank(a)), bucket(bestRank(b)); ba != bb {
+		return ba < bb
+	}
+	if ca, cb := hasConversation(a), hasConversation(b); ca != cb {
+		return ca
+	}
+	if ra, rb := bestRank(a), bestRank(b); ra != rb {
+		return ra < rb
+	}
+	return after(a.Row.LastActivity, b.Row.LastActivity)
+}
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
 // bucket coarsens a bm25 score so near-equal relevance compares equal.
@@ -310,7 +331,7 @@ func bucket(rank float64) float64 {
 }
 
 // sessionRowsByPaths loads session rows for the given source paths.
-func (ix *Index) sessionRowsByPaths(ctx context.Context, paths []string) (map[string]SessionRow, error) {
+func sessionRowsByPaths(ctx context.Context, tx *sql.Tx, paths []string) (map[string]SessionRow, error) {
 	out := map[string]SessionRow{}
 	for start := 0; start < len(paths); start += 400 {
 		end := start + 400
@@ -318,13 +339,12 @@ func (ix *Index) sessionRowsByPaths(ctx context.Context, paths []string) (map[st
 			end = len(paths)
 		}
 		chunk := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
 		args := make([]any, 0, len(chunk))
 		for _, p := range chunk {
 			args = append(args, p)
 		}
-		rows, err := ix.db.QueryContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial
-			FROM sessions WHERE source_path IN (`+placeholders+`)`, args...)
+		rows, err := tx.QueryContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial
+			FROM sessions WHERE source_path IN (`+placeholders(len(chunk))+`)`, args...)
 		if err != nil {
 			return nil, fmt.Errorf("load search session rows: %w", err)
 		}

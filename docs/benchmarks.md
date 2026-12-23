@@ -1,20 +1,52 @@
 # Benchmarks (PRD section 9)
 
-Measured 2026-10-15 on the development machine: Intel Xeon
-E5-1620 v2 @ 3.70 GHz (8 cores), 39 GiB RAM, Linux
-7.0.0-38-generic x86_64, Go 1.27.2, Trailmark at Phase 4 commit
-`e42ba02` plus the uncommitted Phase 5 tree. The corpus and index
-live outside the repository (`~/bench-trailmark`) and are never
-committed.
+## Current measurements (small corpus)
+
+Measured 2026-12-24 on the same development machine as the historical
+run below (Intel Xeon E5-1620 v2 @ 3.70 GHz, 8 cores, 39 GiB RAM),
+Linux 7.0.0-48-generic x86_64, Go 1.27.2. The machine was running
+other builds at the same time (load average 4 to 8), so treat the
+timings as approximate.
+
+Corpus: **1,000 synthetic sessions, 68,246,771 bytes (65 MiB)** of
+JSONL, of which 50 MiB is the single large transcript. Ordinary
+sessions have 24 messages each. Index size: 160,452,608 bytes.
+
+| Metric | Measured | Provisional target | Verdict |
+| --- | --- | --- | --- |
+| Cold indexing | 4.2 s wall-clock | report only | Recorded |
+| Peak RSS during cold indexing | 112 MiB | report only | Recorded |
+| Cached list opening | 9 ms | 2 s | Pass |
+| Selection-to-overview p95 (100 changes) | 0.46 ms | 100 ms | Pass |
+| Warm search p95 (100 queries) | 378 ms | 200 ms | **Missed** |
+| 50 MiB transcript first viewport (200 messages) | 31 ms | 1 s | Pass |
+
+### Before and after the indexing and search fixes
+
+The same corpus, indexed and searched once with the build before these
+changes (`5d9c28d`) and once after them. Each of ten queries ran once
+over all 1,000 sessions, returning up to 50 groups; match counts were
+identical.
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Cold indexing | 20.5 s | 4.2 s |
+| Search, median of 10 queries | 3.1 s | 155 ms |
+| Search, slowest of 10 queries | 4.1 s | 219 ms |
+| Index size | 160,452,608 bytes | 160,452,608 bytes |
+
+Upgrading the index built by the earlier version took 2.6 s on open.
+The upgrade copies the stored messages, so the file grew from 160 to
+235 MB; the freed pages are reused by later indexing.
 
 ## What users should expect
 
-A large all-history first scan can take hours. The recorded cold scan
-below consumed approximately **2 hours 18 minutes of CPU time** for
-**10,000 sessions / 1.19 GiB**. CPU time is not wall-clock duration, and
-session count alone is not a useful predictor: transcript sizes and message
-counts vary widely. Do not extrapolate a guaranteed rate or finish time
-from this corpus. Peak indexing memory was not captured.
+Indexing and search costs depend on transcript sizes and message
+counts, not session count alone. **No duration is stated for large
+archives**: the multi-hour cold scan recorded below was measured when
+every save read the whole search table, which no longer happens, and
+nothing that large has been measured since. Do not extrapolate from
+the small corpus above.
 
 First-run scope choices now let users defer unindexed files older than
 7 or 30 days, based on file modification time, or choose All history.
@@ -24,13 +56,20 @@ still take substantial time. The progress indicator reports activity and
 counts, not a percentage or ETA. Esc cancels while retaining completed
 index entries. Expand coverage later in Sources and settings.
 
-Cached browsing is a separate operation: opening the measured 10,000-session
-list took **103 ms**, without waiting for a rescan. Unchanged indexed logs
-are skipped on subsequent scans. These historical results have not been
-re-measured for the progress/scope changes, and no scoped-indexing duration
-or reliable per-100/per-1,000-session estimate is available.
+Unchanged indexed logs are skipped on subsequent scans, and cached
+browsing does not wait for a rescan. Content search runs in the
+background and can be cancelled with Esc.
 
-## Corpus
+## Historical measurements (10,000 sessions, 2026-10-15)
+
+These figures predate the change above and have **not** been
+re-measured. Measured at Phase 4 commit `e42ba02` plus the
+uncommitted Phase 5 tree, on Linux 7.0.0-38-generic. The corpus and
+index live outside the repository (`~/bench-trailmark`) and are never
+committed. Cold indexing used about 2 h 18 min of CPU time (not
+wall-clock duration); opening the cached list took 103 ms.
+
+### Corpus
 
 Generated with `go run ./cmd/trailmark-bench -dir ~/bench-trailmark
 -sessions 10000 -gib 1.0`: 10,000 synthetic sessions split across
@@ -42,7 +81,7 @@ makes common query terms match a far larger share of messages than
 in real logs; search numbers below are therefore worst-case for
 match density, on top of the design costs noted there.
 
-## Results
+### Results
 
 | Metric | Measured | Provisional target | Verdict |
 | --- | --- | --- | --- |
@@ -54,7 +93,7 @@ match density, on top of the design costs noted there.
 | Warm search p95 (100 queries) | not obtained; per-query latency is minutes (see below) | 200 ms | **Missed by orders of magnitude** |
 | 50 MiB transcript first viewport (200 messages) | 8.8 ms | 1 s | Pass |
 
-## Warm search: what happened
+### Warm search: what happened
 
 Two full 100-query measurement loops were started and aborted
 (after roughly 3.5 and 2 CPU-hours respectively) because
@@ -74,7 +113,7 @@ Contributing factors, in estimated order:
 3. The synthetic vocabulary inflates match density far beyond
    real logs.
 
-## Target disposition
+### Target disposition (as recorded then)
 
 - List (2 s), overview (100 ms p95), and viewport (1 s) targets
   are met with wide margins at the full corpus scale and are
@@ -94,10 +133,11 @@ Contributing factors, in estimated order:
 ## Reproducing
 
 ```bash
-go run ./cmd/trailmark-bench -dir ~/bench-trailmark -sessions 10000 -gib 1.0
+go run ./cmd/trailmark-bench -dir <dir> -sessions 1000 -gib 0.0625
 ```
 
-Generation and measurement re-execute as separate processes so
-peak RSS reflects indexing only. `-skip-generate` reuses a
-corpus; `-skip-index` reuses an index for warm metrics only.
-Expect cold indexing to take hours with the current driver.
+This takes well under a minute. Generation and measurement re-execute
+as separate processes so peak RSS reflects indexing only.
+`-skip-generate` reuses a corpus; `-skip-index` reuses an index for
+warm metrics only. The historical corpus used
+`-sessions 10000 -gib 1.0`.

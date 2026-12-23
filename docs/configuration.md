@@ -181,7 +181,7 @@ Large archives can take hours. The recorded development benchmark used
 18 minutes of CPU time for cold indexing, with a 2.9 GiB derived index.
 Loading its cached list took 103 ms. This is a historical measurement on
 an Intel Xeon E5-1620 v2, not elapsed-time guidance for every machine or a
-re-measurement of the current build. See [benchmarks](benchmarks.md) for
+re-measurement of the current build. Indexing has since become faster; an archive of that size has not been re-measured. See [benchmarks](benchmarks.md) for
 the corpus, software baseline, and known limitations.
 
 Choosing recent files reduces initial work when most logs are old, but

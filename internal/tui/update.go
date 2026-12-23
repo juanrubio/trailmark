@@ -74,6 +74,9 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pathsResolvedMsg:
 		m.onPathsResolved(msg)
 		return m, nil
+	case searchDoneMsg:
+		m.applySearch(msg)
+		return m, nil
 	case memoriesLoadedMsg:
 		m.onMemoriesLoaded(msg)
 		if len(m.memoryDirs()) == 0 {
