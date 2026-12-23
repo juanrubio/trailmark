@@ -3,7 +3,6 @@ package tui
 import (
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -57,10 +56,14 @@ func (m *appModel) inProject(s index.SessionRow) bool {
 	case "":
 		return true
 	case "current":
-		return withinDir(s.CWD, m.currentProjectRoot())
+		return m.inCurrentProject(s)
 	default:
 		return s.CWD == m.project
 	}
+}
+
+func (m *appModel) inCurrentProject(s index.SessionRow) bool {
+	return withinDir(s.CWD, m.currentProjectRoot())
 }
 
 // currentProjectRoot resolves the launch directory to its Git
@@ -190,22 +193,6 @@ func (m *appModel) clampSelection() {
 	if m.sel < 0 {
 		m.sel = 0
 	}
-}
-
-// projects lists the distinct session directories, sorted.
-func (m *appModel) projects() []string {
-	set := map[string]bool{}
-	for _, s := range m.sessions {
-		if s.CWD != "" {
-			set[s.CWD] = true
-		}
-	}
-	out := make([]string, 0, len(set))
-	for p := range set {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // currentProjectAvailable reports whether the launch directory maps

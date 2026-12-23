@@ -25,6 +25,10 @@ func (m *appModel) View() tea.View {
 		content = m.viewIndexingScope(w, h, true)
 	case m.overlay == overlayHelp:
 		content = m.viewHelp(w, h)
+	case m.overlay == overlaySelector && m.selector == selectorProject:
+		pw := min(w, 80)
+		ph, _ := m.projectSelectorSize()
+		content = lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.panel(m.viewProjectSelector(pw-4, ph-2), pw, ph))
 	case m.overlay == overlaySelector:
 		pw, ph := min(w, 64), min(h, len(m.selectorOptions())+6)
 		content = lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.panel(m.viewSelector(pw-4, ph-2), pw, ph))
@@ -419,8 +423,6 @@ func (m *appModel) viewSelector(w, h int) string {
 	switch m.selector {
 	case selectorTime:
 		title = "When"
-	case selectorProject:
-		title = "Project"
 	case selectorHarness:
 		title = "Harness"
 	case selectorReference:

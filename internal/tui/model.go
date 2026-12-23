@@ -151,6 +151,7 @@ type appModel struct {
 	overlay                overlayKind
 	selector               selectorKind
 	selCursor              int
+	selQuery               string // project selector filter
 	overviewFind           overviewFindState
 	overviewViewportHeight int // current scrollable area, excluding pinned actions
 	overviewScroll         int
