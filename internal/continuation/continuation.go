@@ -102,6 +102,18 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 	return p
 }
 
+// RestrictSubagent withdraws Resume and Fork from a Claude Code
+// subagent run, which has no session of its own to reopen. Claude Code
+// records a parent ID only for subagents.
+func RestrictSubagent(p Prepared, parentID string) Prepared {
+	if p.Provider != model.ProviderClaudeCode || parentID == "" || p.Action == Clean {
+		return p
+	}
+	p.Available, p.Command = false, ""
+	p.Reason = "A subagent run has no session of its own to resume or fork. Open the parent session and use Resume or Fork there."
+	return p
+}
+
 // ShellQuote quotes one argument for a POSIX shell command line.
 func ShellQuote(s string) string {
 	if s == "" {
