@@ -55,7 +55,7 @@ func TestPasteOutsideAnInputIsIgnored(t *testing.T) {
 		{"overview", []string{"enter"}},
 		{"help", []string{"?"}},
 		{"quit confirmation", []string{"q"}},
-		{"selector", []string{"p"}},
+		{"time selector", []string{"w"}},
 		{"settings list", []string{","}},
 		{"memories", []string{"m"}},
 		{"transcript", []string{"t"}},

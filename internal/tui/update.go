@@ -173,6 +173,9 @@ func (m *appModel) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case overlaySelector:
+		if m.selector == selectorProject {
+			return m.onProjectSelectorKey(msg)
+		}
 		return m.onSelectorKey(s)
 	case overlayFilter:
 		return m.onFilterKey(msg)
@@ -613,14 +616,22 @@ type selectorOption struct {
 	label string
 	apply func(m *appModel)
 	note  string
+	// Set for project rows only.
+	name, path string
+	count      int
 }
 
 func (m *appModel) openSelector(kind selectorKind) {
 	m.selector = kind
 	m.overlay = overlaySelector
+	m.selQuery = ""
+	m.selectCurrentOption()
+}
+
+// selectCurrentOption puts the cursor on the active choice.
+func (m *appModel) selectCurrentOption() {
 	m.selCursor = 0
-	options := m.selectorOptions()
-	for i, opt := range options {
+	for i, opt := range m.selectorOptions() {
 		if opt.note == "current" {
 			m.selCursor = i
 			break
@@ -693,42 +704,7 @@ func (m *appModel) selectorOptions() []selectorOption {
 		}
 		return out
 	default: // selectorProject
-		out := []selectorOption{{label: "All projects", apply: func(m *appModel) {
-			m.project = ""
-			m.afterFilterChange()
-		}}}
-		if m.project == "" {
-			out[0].note = "current"
-		}
-		current := selectorOption{label: "Current project", apply: func(m *appModel) {
-			if !m.currentProjectAvailable() {
-				m.project = ""
-				m.afterFilterChange()
-				m.notice = "Current project is unavailable here; showing all projects."
-				return
-			}
-			m.project = "current"
-			m.afterFilterChange()
-		}}
-		if !m.currentProjectAvailable() {
-			current.label += " (unavailable)"
-		}
-		if m.project == "current" {
-			current.note = "current"
-		}
-		out = append(out, current)
-		for _, p := range m.projects() {
-			p := p
-			o := selectorOption{label: p, apply: func(m *appModel) {
-				m.project = p
-				m.afterFilterChange()
-			}}
-			if m.project == p {
-				o.note = "current"
-			}
-			out = append(out, o)
-		}
-		return out
+		return m.projectOptions()
 	}
 }
 

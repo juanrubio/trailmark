@@ -49,6 +49,12 @@ Default scope is the current project — when Trailmark launches inside a projec
 
 Offer Today, 3 days, 7 days, 30 days, and All time in the time selector (`w`). These are view filters, not retention limits: sessions older than seven days remain indexed and accessible. The list footer offers **Show all time** as a direct route to older work. Each launch prefers 7 days in the launch directory's project when it has recorded sessions (a Git worktree root or a known session directory), and all projects otherwise. The first index of an empty cache applies the same project default when its sessions arrive; a project the user has already chosen is kept. If no sessions exist in the active project/harness scope, try 30 days, then All time, stopping at the first populated window. Repeat this automatic choice when selecting a project or harness and when applying scan results. An explicit choice in the time selector fixes that window for the rest of the run, even if empty. Metadata text filtering never triggers expansion. If the scope has no sessions at any age, retain the 7-day empty state; unknown dates can appear under All time. The header must always show the current scope. Dates with no sessions need no empty headings.
 
+### Project selector
+
+`p` lists **All projects** and **Current project**, then every project with indexed sessions, newest activity first. Each project row shows its name, its path (home shortened to `~`, elided in the middle) and a session count. The count covers all indexed sessions of that project, not only those in the current time window or harness.
+
+Typing filters at once: every space-separated term must occur, ignoring case, in the name or path. Because `j` and `k` are text here, arrows move; Page Up/Down and Home/End jump, and the list scrolls with the selection. Backspace edits the query and Esc clears it before a second Esc closes. With a query, All projects and Current project appear only if their labels match. When nothing matches, the selector says **No projects match**. Rows never wrap, and two rows with the same name stay distinguishable at 80×24. Paste works as in other inputs.
+
 ### Harness filtering
 
 The header includes a **Harness** selector alongside time and project. Press `h` or select the control to choose **All harnesses**, **Codex**, **Claude Code**, or **Antigravity**. Show per-harness session counts within the selected time/project scope. Harness refers to the coding tool that created a session, rather than its model or a child-agent role.
@@ -183,13 +189,13 @@ Show only relevant keys in each view, with full help available through `?`. A fo
 
 | Key | Recent list / overview | Transcript / content-search results |
 | --- | --- | --- |
-| Arrows or `j`/`k` | Move selection; scroll when overview has focus. | Select a transcript message or search result. |
+| Arrows or `j`/`k` | Move selection; scroll when overview has focus. In the project selector only arrows move. | Select a transcript message or search result. |
 | `J` / `K` | No action in the session list. | Scroll transcript text down/up by one rendered line. |
 | Page Down / Page Up | Page the focused overview. | Page transcript text down/up across the full session. |
 | Enter | Focus/open selected overview. | Open the selected search result at its matching passage. |
 | Tab / Shift-Tab | Wide layout: switch focus between list and overview. Narrow layout: no action, as only one pane is visible. | Move between available controls. |
 | Esc | Close input/sheet, then return from overview to list. | Return to the originating overview/results with state preserved. |
-| `p` | Project selector, including All projects and Current project. | Available through help/menu if needed. |
+| `p` | Project selector, including All projects and Current project; type to filter. | Available through help/menu if needed. |
 | `w` | Time-window selector. | Scope selector in cross-session results. |
 | `h` | Harness selector: All harnesses, Codex, Claude Code, Antigravity. | Harness scope in cross-session results. |
 | `/` | List: filter visible purpose/project/path/provider labels. Focused overview: find within its details. | Search within the open transcript. |
