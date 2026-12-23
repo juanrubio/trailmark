@@ -2,6 +2,8 @@ package codex_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -126,5 +128,36 @@ func TestFirstSessionMetaDefinesIdentity(t *testing.T) {
 	}
 	if s.Metadata.Git.Branch != "child-branch" {
 		t.Errorf("Git.Branch = %q, want child-branch", s.Metadata.Git.Branch)
+	}
+}
+
+func TestStoreIsSessionsRootForDatedLayout(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "sessions")
+	cases := map[string]struct{ dir, want string }{
+		"dated":      {filepath.Join(root, "2026", "12", "20"), root},
+		"flat":       {filepath.Join(base, "custom"), filepath.Join(base, "custom")},
+		"not digits": {filepath.Join(base, "work", "ab", "cd"), filepath.Join(base, "work", "ab", "cd")},
+		"short year": {filepath.Join(base, "26", "12", "20"), filepath.Join(base, "26", "12", "20")},
+	}
+	body, err := os.ReadFile("testdata/rollout-basic.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range cases {
+		if err := os.MkdirAll(tc.dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(tc.dir, "rollout.jsonl")
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := codex.Adapter{}.ParseFile(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Store != tc.want {
+			t.Errorf("%s: Store = %q, want %q", name, s.Store, tc.want)
+		}
 	}
 }
