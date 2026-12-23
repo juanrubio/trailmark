@@ -109,6 +109,9 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
+	case tea.PasteMsg:
+		m.insertText(pasteText(msg.Content))
+		return m, nil
 	}
 	return m, nil
 }
@@ -373,7 +376,6 @@ func (m *appModel) onSelectorKey(s string) (tea.Model, tea.Cmd) {
 }
 
 func (m *appModel) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	changed := false
 	switch msg.String() {
 	case "esc":
 		m.filterText = m.filterPrev
@@ -389,20 +391,19 @@ func (m *appModel) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		runes := []rune(m.filterText)
 		if len(runes) > 0 {
 			m.filterText = string(runes[:len(runes)-1])
-			changed = true
+			m.afterListFilterEdit()
 		}
 	default:
-		if msg.Text != "" {
-			m.filterText += msg.Text
-			changed = true
-		}
-	}
-	if changed {
-		m.sel = 0
-		m.clampSelection()
-		m.refreshDetail()
+		m.insertText(msg.Text)
 	}
 	return m, nil
+}
+
+// afterListFilterEdit reselects the first match of the edited filter.
+func (m *appModel) afterListFilterEdit() {
+	m.sel = 0
+	m.clampSelection()
+	m.refreshDetail()
 }
 
 func (m *appModel) move(delta int) {

@@ -179,7 +179,7 @@ Selected-context copying is available as a separate supporting action. It includ
 
 ## 6. Navigation and keyboard contract
 
-Show only relevant keys in each view, with full help available through `?`. A footer may use two lines at 80 columns. Text inputs own printable keys while focused, so typing `q`, `r`, or `n` cannot quit or trigger actions.
+Show only relevant keys in each view, with full help available through `?`. A footer may use two lines at 80 columns. Text inputs own printable keys while focused, so typing `q`, `r`, or `n` cannot quit or trigger actions. Pasting inserts into the focused input as a single line: line breaks and tabs become spaces and control characters are removed. A paste with no focused input is ignored.
 
 | Key | Recent list / overview | Transcript / content-search results |
 | --- | --- | --- |
