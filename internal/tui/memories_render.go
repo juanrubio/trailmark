@@ -162,13 +162,26 @@ func (m *appModel) memList(w, h int) string {
 			}
 			for _, sn := range mt.Snippets[:min(2, len(mt.Snippets))] {
 				query := strings.TrimSpace(st.searchQuery)
-				snippet := centreOnMatch(oneLine(sn), query, max(1, w-2))
+				snippet := st.laidOutSnippet(sn, query, max(1, w-2))
 				lines = append(lines, "  "+highlightWithStyle(snippet, query, m.styles().match))
 			}
 		}
 		lines = append(lines, "")
 	}
 	return windowLines(lines, selectedLine, h)
+}
+
+// laidOutSnippet is a search snippet ready for a w-cell line.
+func (st *memoriesState) laidOutSnippet(sn, query string, w int) string {
+	if st.snippets == nil || st.snippetWidth != w {
+		st.snippets, st.snippetWidth = map[string]string{}, w
+	}
+	line, ok := st.snippets[sn]
+	if !ok {
+		line = centreOnMatch(oneLine(sn), query, w)
+		st.snippets[sn] = line
+	}
+	return line
 }
 
 // centreOnMatch cuts a line to w cells around the first
@@ -367,6 +380,7 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 	for _, l := range wrap(m.memModeLabel(e, w), w) {
 		add(m.styles().muted.Render(l))
 	}
+	st.bodyStart = len(lines)
 	if st.raw {
 		lines = append(lines, m.memRawLines(e, w)...)
 	} else {

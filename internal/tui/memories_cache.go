@@ -87,12 +87,7 @@ func (m *appModel) memRenderCmd() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	w, _, _, _ := m.viewport()
-	if m.isWide() {
-		_, detailW := memSplit(w)
-		w = detailW - 2
-	}
-	return m.memRenderCmdFor(e.ID, e.Text, w)
+	return m.memRenderCmdFor(e.ID, e.Text, m.memDetailWidth())
 }
 
 func (m *appModel) memRenderCmdFor(id, body string, w int) tea.Cmd {
@@ -117,9 +112,39 @@ func (m *appModel) onMemoryRendered(msg memoryRenderedMsg) {
 		return
 	}
 	st.renderPending = false
-	if msg.gen == st.catalogGen {
-		st.rendered.put(msg.key, msg.lines)
+	if msg.gen != st.catalogGen {
+		return
 	}
+	st.rendered.put(msg.key, msg.lines)
+	m.keepReadingPosition(msg)
+}
+
+// keepReadingPosition moves the detail scroll in proportion when a
+// rendering replaces the plain text being read: the two layouts have
+// different line counts, so the same offset would show other text.
+func (m *appModel) keepReadingPosition(msg memoryRenderedMsg) {
+	st := m.mem
+	e, ok := st.selectedEntry()
+	if !ok || st.raw || len(msg.lines) == 0 || st.detailScroll <= st.bodyStart {
+		return
+	}
+	w := m.memDetailWidth()
+	if msg.key != m.renderKey(e.ID, w) {
+		return
+	}
+	if plain, ok := st.plain.get(e.ID + "|" + itoa(w)); ok && len(plain) > 0 {
+		st.detailScroll = st.bodyStart + (st.detailScroll-st.bodyStart)*len(msg.lines)/len(plain)
+	}
+}
+
+// memDetailWidth is the width the detail pane is drawn at.
+func (m *appModel) memDetailWidth() int {
+	w, _, _, _ := m.viewport()
+	if !m.isWide() {
+		return w
+	}
+	_, detailW := memSplit(w)
+	return detailW - 2
 }
 
 // renderMarkdown renders sanitized Markdown to lines no wider than w.

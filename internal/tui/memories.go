@@ -89,6 +89,12 @@ type memoriesState struct {
 	rendered      memCache[[]string] // glamour output by renderKey
 	plain         memCache[[]string]
 	rawLines      memCache[[]memLine]
+	bodyStart     int // detail line where the body last began
+
+	// Search snippets flattened and cut to snippetWidth, so that a
+	// frame does not redo it for every match.
+	snippets     map[string]string
+	snippetWidth int
 }
 
 func (m *appModel) memoriesOpen() bool { return m.mem != nil && m.mem.open }
@@ -252,6 +258,7 @@ func (st *memoriesState) recomputeMatches() {
 		return
 	}
 	st.matches = memory.Search(st.catalog, strings.TrimSpace(st.searchQuery), st.filter())
+	st.snippets = nil
 }
 
 // afterScopeChange resets selection after harness, project, or
@@ -506,6 +513,7 @@ func (m *appModel) applyMemorySearch() {
 			st.notice = fmt.Sprintf("No matches for %q in the current scope.", query)
 		}
 	}
+	st.snippets = nil
 	st.sel = 0
 	st.detailScroll = 0
 	st.activeLine = 0
