@@ -65,20 +65,26 @@ func classifyCodex(memDir, path string) codexKind {
 }
 
 // loadCodex returns a coverage note naming the first traversal
-// failure, if any, alongside the documents that could be read.
-func loadCodex(ctx context.Context, cat *Catalog, root string, opts Options) (string, error) {
+// failure, if any, alongside the documents that could be read, and
+// describes the symlinked folders it left alone.
+func loadCodex(ctx context.Context, cat *Catalog, root string, opts Options) (string, []string, error) {
 	memDir := codexMemoriesDir(root)
 	if opts.excluded(memDir) {
-		return "", nil
+		return "", nil, nil
 	}
-	files, outside, err := collectMarkdown(memDir, memDir, func(p string) bool {
+	files, outside, links, err := collectMarkdown(memDir, memDir, func(p string) bool {
 		return classifyCodex(memDir, p) != kindSkip
 	})
 	note := ""
 	if err != nil {
 		note = err.Error()
 	}
-	catStartDocs, catStartEntries := len(cat.Documents), len(cat.Entries)
+	var skipped []string
+	for _, p := range links {
+		if msg := describeCodexLink(memDir, p, opts); msg != "" {
+			skipped = append(skipped, msg)
+		}
+	}
 	for _, p := range outside {
 		if classifyCodex(memDir, p) == kindSkip {
 			continue
@@ -93,7 +99,7 @@ func loadCodex(ctx context.Context, cat *Catalog, root string, opts Options) (st
 	}
 	for _, p := range files {
 		if err := ctx.Err(); err != nil {
-			return note, err
+			return note, skipped, err
 		}
 		if opts.excluded(p) {
 			continue
@@ -115,9 +121,7 @@ func loadCodex(ctx context.Context, cat *Catalog, root string, opts Options) (st
 		cat.Documents = append(cat.Documents, doc)
 		cat.Entries = append(cat.Entries, entries...)
 	}
-	_ = catStartDocs
-	_ = catStartEntries
-	return note, nil
+	return note, skipped, nil
 }
 
 func codexCategory(k codexKind) Category {

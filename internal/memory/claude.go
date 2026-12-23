@@ -20,16 +20,16 @@ type claudeStore struct {
 
 // claudeStores classifies a Claude root: a direct memory directory,
 // a projects directory enumerating */memory, or a directory holding
-// Markdown notes directly.
-func claudeStores(root string) ([]claudeStore, error) {
+// Markdown notes directly. linked holds the project stores whose
+// memory directory is a symlink, which are not read.
+func claudeStores(root string) (stores, linked []claudeStore, err error) {
 	if filepath.Base(root) == "memory" {
-		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, nil
+		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, nil, nil
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var stores []claudeStore
 	hasMarkdown := false
 	for _, e := range entries {
 		if strings.EqualFold(filepath.Ext(e.Name()), ".md") && !e.IsDir() {
@@ -40,18 +40,24 @@ func claudeStores(root string) ([]claudeStore, error) {
 		}
 		mem := filepath.Join(root, e.Name(), "memory")
 		info, err := os.Lstat(mem)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			// Only a link to a folder, or to nothing, hides notes.
+			if target, err := os.Stat(mem); err != nil || target.IsDir() {
+				linked = append(linked, claudeStore{memDir: mem, projectDir: canonical(filepath.Join(root, e.Name()))})
+			}
+		}
 		if err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
 			stores = append(stores, claudeStore{memDir: canonical(mem), projectDir: canonical(filepath.Join(root, e.Name()))})
 		}
 	}
 	if len(stores) > 0 {
 		sort.Slice(stores, func(i, j int) bool { return stores[i].memDir < stores[j].memDir })
-		return stores, nil
+		return stores, linked, nil
 	}
 	if hasMarkdown {
-		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, nil
+		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, linked, nil
 	}
-	return nil, nil
+	return nil, linked, nil
 }
 
 func (s claudeStore) project(ctx context.Context, opts Options) (cwd, evidence string) {
@@ -188,16 +194,33 @@ func peekSessionLogCWD(path string) string {
 }
 
 // loadClaude returns a coverage note naming the first traversal
-// failure, if any, alongside the documents that could be read.
-func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (string, error) {
-	stores, storesErr := claudeStores(root)
+// failure, if any, alongside the documents that could be read, and
+// describes the symlinked folders it left alone.
+func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (string, []string, error) {
+	stores, linked, storesErr := claudeStores(root)
+	var skipped []string
+	seenLink := map[string]bool{}
+	skip := func(path, inside string) {
+		if seenLink[path] {
+			return
+		}
+		seenLink[path] = true
+		if msg := describeLink(path, inside, claudeLinkAdvice, opts); msg != "" {
+			skipped = append(skipped, msg)
+		}
+	}
+	for _, store := range linked {
+		if cwd, _ := store.project(ctx, opts); cwd == "" || !opts.excluded(cwd) {
+			skip(store.memDir, "")
+		}
+	}
 	note := ""
 	if storesErr != nil {
 		note = storesErr.Error()
 	}
 	for _, store := range stores {
 		if err := ctx.Err(); err != nil {
-			return note, err
+			return note, skipped, err
 		}
 		cwd, evidence := store.project(ctx, opts)
 		// Whole-store exclusion by path or confidently known project.
@@ -209,9 +232,12 @@ func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (s
 		// into another's would otherwise import that project's
 		// content under this store's project association and
 		// bypass its project exclusion.
-		files, outside, err := collectMarkdown(store.memDir, store.memDir, nil)
+		files, outside, links, err := collectMarkdown(store.memDir, store.memDir, nil)
 		if err != nil && note == "" {
 			note = err.Error()
+		}
+		for _, p := range links {
+			skip(p, store.memDir)
 		}
 		for _, p := range outside {
 			abs, _ := filepath.Abs(p)
@@ -224,7 +250,7 @@ func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (s
 		}
 		for _, p := range files {
 			if err := ctx.Err(); err != nil {
-				return note, err
+				return note, skipped, err
 			}
 			if opts.excluded(p) {
 				continue
@@ -234,7 +260,7 @@ func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (s
 			cat.Entries = append(cat.Entries, entries...)
 		}
 	}
-	return note, nil
+	return note, skipped, nil
 }
 
 func claudeCategory(path string) Category {

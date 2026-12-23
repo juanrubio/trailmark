@@ -85,6 +85,7 @@ type SourceStatus struct {
 	Root      string
 	State     string // ok, missing, unreadable, empty, excluded
 	Detail    string
+	Skipped   []string // one line per symlink that was not followed
 	Documents int
 	Entries   int
 }

@@ -875,7 +875,11 @@ func (m *appModel) viewMemorySources(w, h int) string {
 				state += " · " + oneLine(src.Detail)
 			}
 			lines = append(lines, wrap(state, w)...)
-			lines = append(lines, fmt.Sprintf("Documents: %d · Entries: %d", src.Documents, src.Entries), "")
+			lines = append(lines, fmt.Sprintf("Documents: %d · Entries: %d", src.Documents, src.Entries))
+			for _, s := range src.Skipped {
+				lines = append(lines, wrap(oneLine(s), w)...)
+			}
+			lines = append(lines, "")
 		}
 		var problems []memory.Document
 		for _, doc := range st.catalog.Documents {

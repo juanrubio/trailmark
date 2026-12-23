@@ -67,7 +67,7 @@ func dropNestedRoots(roots []Root) []Root {
 			// a store the ancestor discovers (an immediate
 			// */memory directory or the root itself).
 			if r.Provider != model.ProviderCodex {
-				stores, err := claudeStores(otherEff)
+				stores, _, err := claudeStores(otherEff)
 				if err == nil {
 					for _, store := range stores {
 						if eff == store.memDir || strings.HasPrefix(eff, store.memDir+string(filepath.Separator)) {
@@ -142,11 +142,12 @@ func Load(ctx context.Context, opts Options) (*Catalog, error) {
 		beforeDocs, beforeEntries := len(cat.Documents), len(cat.Entries)
 		var loadErr error
 		var loadNote string
+		var skipped []string
 		switch root.Provider {
 		case model.ProviderClaudeCode:
-			loadNote, loadErr = loadClaude(ctx, cat, src.Root, opts)
+			loadNote, skipped, loadErr = loadClaude(ctx, cat, src.Root, opts)
 		case model.ProviderCodex:
-			loadNote, loadErr = loadCodex(ctx, cat, src.Root, opts)
+			loadNote, skipped, loadErr = loadCodex(ctx, cat, src.Root, opts)
 		default:
 			src.State = "unreadable"
 			src.Detail = fmt.Sprintf("unknown provider %q", root.Provider)
@@ -156,6 +157,7 @@ func Load(ctx context.Context, opts Options) (*Catalog, error) {
 		if loadErr != nil {
 			return nil, loadErr
 		}
+		src.Skipped = skipped
 		src.Documents = len(cat.Documents) - beforeDocs
 		src.Entries = len(cat.Entries) - beforeEntries
 		switch {
@@ -167,6 +169,9 @@ func Load(ctx context.Context, opts Options) (*Catalog, error) {
 		case src.Documents == 0:
 			src.State = "empty"
 			src.Detail = "no memory documents found"
+			if len(skipped) > 0 {
+				src.Detail = "no memory documents read; symlinks were skipped"
+			}
 		default:
 			src.State = "ok"
 			src.Detail = loadNote
@@ -318,11 +323,13 @@ func withinRoot(root, target string) bool {
 
 // collectMarkdown walks dir recursively for .md files, skipping
 // dot-directories/.git and never following directory symlinks.
-// outside receives .md file symlinks whose target escapes root.
+// outside receives .md file symlinks whose target escapes root, and
+// links receives the symlinks left unfollowed: those to directories,
+// and broken or looping ones that are not Markdown files.
 // The returned error is the first traversal failure, if any; files
 // collected before it are still returned so callers can surface
 // incomplete coverage instead of silently dropping results.
-func collectMarkdown(dir, root string, accept func(path string) bool) (files, outside []string, err error) {
+func collectMarkdown(dir, root string, accept func(path string) bool) (files, outside, links []string, err error) {
 	var firstErr error
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -343,7 +350,15 @@ func collectMarkdown(dir, root string, accept func(path string) bool) (files, ou
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			// WalkDir does not descend into symlinked dirs.
-			if !strings.EqualFold(filepath.Ext(path), ".md") {
+			markdown := strings.EqualFold(filepath.Ext(path), ".md")
+			info, serr := os.Stat(path)
+			if (serr == nil && info.IsDir()) || (serr != nil && !markdown) {
+				if !strings.HasPrefix(d.Name(), ".") {
+					links = append(links, path)
+				}
+				return nil
+			}
+			if !markdown {
 				return nil
 			}
 			target, terr := filepath.EvalSymlinks(path)
@@ -390,7 +405,7 @@ func collectMarkdown(dir, root string, accept func(path string) bool) (files, ou
 	}
 	sort.Strings(files)
 	sort.Strings(outside)
-	return files, outside, err
+	return files, outside, links, err
 }
 
 func fileModTime(path string) time.Time {
