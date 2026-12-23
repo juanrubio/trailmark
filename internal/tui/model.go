@@ -102,6 +102,7 @@ type appModel struct {
 	transcript          *transcriptState
 	search              *searchState
 	settings            *settingsState
+	clearing            bool // a confirmed cache clear is running
 	mem                 *memoriesState
 
 	applyNextScan bool

@@ -133,7 +133,7 @@ func Run(ctx context.Context, deps Deps) error {
 		snapshotConfig: snapshotConfig,
 		loadMemories:   loadMemories,
 		rescan:         rescan,
-		settings:       &settingsBackend{cfg: deps.Config, ix: deps.Index, scanner: deps.Scanner},
+		settings:       &settingsBackend{cfg: deps.Config, ix: deps.Index, scanner: deps.Scanner, runtime: runtime},
 	}
 	m := newModel(ctx, d, scanCmd, launchDir, home, sessions)
 	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithEnvironment(terminalEnvironment(os.Environ())))
@@ -149,6 +149,7 @@ type settingsBackend struct {
 	cfg     *config.Config
 	ix      *index.Index
 	scanner *scan.Scanner
+	runtime *scanRuntime // lets shutdown wait for a running clear
 }
 
 func (b *settingsBackend) Roots(ctx context.Context) ([]RootInfo, error) {
@@ -372,8 +373,23 @@ func (b *settingsBackend) RemoveExclusion(path string) error {
 	return b.cfg.Save()
 }
 
+// ClearCache removes the derived data, then compacts the database.
+// A confirmed clear completes even if the user quits meanwhile; the
+// compaction may be interrupted.
 func (b *settingsBackend) ClearCache(ctx context.Context) error {
-	return b.ix.Clear(ctx)
+	if b.runtime != nil {
+		if !b.runtime.start() {
+			return context.Canceled
+		}
+		defer b.runtime.finish()
+	}
+	if err := b.ix.Clear(context.WithoutCancel(ctx)); err != nil {
+		return err
+	}
+	if err := b.ix.Compact(ctx); err != nil {
+		return fmt.Errorf("%w: %w", errNotCompacted, err)
+	}
+	return nil
 }
 
 // terminalEnvironment uses conservative xterm rendering for Kitty. Older Kitty
