@@ -224,7 +224,11 @@ terminal configuration.
 The index lives at `$XDG_DATA_HOME/trailmark/index.db` (usually
 `~/.local/share/trailmark/index.db`); `TRAILMARK_DATA_DIR` overrides
 the data directory. The directory is created `0700` and the database
-file `0600`.
+file `0600`. An index written by an earlier build is upgraded once,
+on first open, from the text it already holds; no source log is read
+again. A large index can take a while to upgrade. Do not go back to
+an earlier build on an upgraded index: delete the data directory
+first.
 
 **Sources and settings** (`,`) shows the index path and **Database size**
 in B, KiB, MiB, or GiB. The size sums the current database file and any
