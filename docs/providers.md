@@ -18,6 +18,15 @@ than simulated.
 - **Relationships:** `isSidechain` marks sidechain sessions. No
   session-level fork or parent field was observed, so no relationship
   is inferred from message-level `parentUuid` values.
+- **Subagents:** a log anywhere below a `subagents` directory
+  (`<project>/<session-id>/subagents/agent-<id>.jsonl`, including
+  nested forms such as `subagents/workflows/<run>/`) is a child run.
+  Its records carry the parent's `sessionId`, so its own ID is the
+  filename, its parent is that `sessionId` (else the `<session-id>`
+  directory name), and parent and child share the project directory as
+  their store. Resume and Fork are unavailable for it; open the parent
+  session instead. A sidechain log outside a `subagents` directory has
+  no inferred parent.
 - **Continuation (validated from `claude --help`):**
   - Resume: `claude --resume {id}`
   - Fork: `claude --resume {id} --fork-session`

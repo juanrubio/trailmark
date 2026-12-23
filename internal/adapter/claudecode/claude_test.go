@@ -126,3 +126,43 @@ func TestNonSessionTelemetryAndIncompleteNativeEvidence(t *testing.T) {
 		})
 	}
 }
+
+func writeLog(t *testing.T, path, body string) *model.Session {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := claudecode.Adapter{}.ParseFile(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestSubagentIdentityComesFromThePath(t *testing.T) {
+	project := filepath.Join(t.TempDir(), "proj")
+	recorded := `{"type":"user","sessionId":"parent-recorded","isSidechain":true,"message":{"role":"user","content":"Synthetic subtask"}}` + "\n"
+	unrecorded := `{"type":"user","isSidechain":true,"message":{"role":"user","content":"Synthetic subtask"}}` + "\n"
+	cases := []struct{ path, body, id, parent string }{
+		{filepath.Join(project, "parent-dir", "subagents", "agent-a.jsonl"), recorded, "agent-a", "parent-recorded"},
+		{filepath.Join(project, "parent-dir", "subagents", "workflows", "run-1", "agent-b.jsonl"), unrecorded, "agent-b", "parent-dir"},
+	}
+	for _, tc := range cases {
+		s := writeLog(t, tc.path, tc.body)
+		if s.ID != tc.id || s.ParentID != tc.parent || s.Store != project || !s.Sidechain {
+			t.Errorf("ID=%q ParentID=%q Store=%q Sidechain=%v, want %q %q %q true", s.ID, s.ParentID, s.Store, s.Sidechain, tc.id, tc.parent, project)
+		}
+	}
+}
+
+func TestSidechainOutsideSubagentsDirectoryIsUnchanged(t *testing.T) {
+	project := filepath.Join(t.TempDir(), "proj")
+	s := writeLog(t, filepath.Join(project, "agent-old.jsonl"),
+		`{"type":"user","sessionId":"old-session","isSidechain":true,"message":{"role":"user","content":"Synthetic old sidechain"}}`+"\n")
+	if s.ID != "old-session" || s.ParentID != "" || s.Store != project || !s.Sidechain {
+		t.Errorf("ID=%q ParentID=%q Store=%q Sidechain=%v, want the previous behaviour", s.ID, s.ParentID, s.Store, s.Sidechain)
+	}
+}

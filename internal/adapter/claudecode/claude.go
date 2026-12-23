@@ -147,9 +147,31 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 	if validRecords > 0 && !nativeEvidence && s.ParseErrors == 0 {
 		return nil, adapter.ErrNotSession
 	}
+	// A subagent log records its parent's sessionId, so its own
+	// identity comes from where it is filed.
+	if sessionDir, ok := subagentSessionDir(path); ok {
+		s.ParentID = s.ID
+		if s.ParentID == "" {
+			s.ParentID = filepath.Base(sessionDir)
+		}
+		s.ID = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		s.Store = filepath.Dir(sessionDir)
+		s.Sidechain = true
+	}
 	metadata.finish(s)
 	adapter.DerivePurpose(s)
 	return s, nil
+}
+
+// subagentSessionDir returns the <project>/<session-id> directory of a
+// log filed anywhere below its subagents directory.
+func subagentSessionDir(path string) (string, bool) {
+	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "subagents" {
+			return filepath.Dir(dir), true
+		}
+	}
+	return "", false
 }
 
 func convertMessage(rec record, lineNo int, path string, seq *int) ([]model.Message, bool) {
