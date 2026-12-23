@@ -117,6 +117,7 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 	}
 	seq := 0
 	metadata := metadataReader{}
+	seenMeta := false
 	err = adapter.ScanLines(f, func(line []byte, lineNo int) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -133,6 +134,14 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 		ts := adapter.ParseTime(rec.Timestamp)
 		if ts != nil && rec.Type == "response_item" {
 			s.LastActivityAt = ts
+		}
+		// A child rollout can repeat its parent's session_meta after its
+		// own, so only the first one describes this session.
+		if rec.Type == "session_meta" {
+			if seenMeta {
+				return nil
+			}
+			seenMeta = true
 		}
 		metadata.read(s, rec)
 		loc := model.Locator{SourcePath: path, Line: lineNo}

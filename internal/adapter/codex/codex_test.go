@@ -111,3 +111,20 @@ func TestToolOutputStringAndArrayShapes(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstSessionMetaDefinesIdentity(t *testing.T) {
+	s, err := codex.Adapter{}.ParseFile(context.Background(), "testdata/rollout-two-meta.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const child, parent = "019d0000-0000-7000-8000-00000000000c", "019d0000-0000-7000-8000-00000000000a"
+	if s.ID != child || s.CWD != "/work/child" || s.ParentID != parent || s.ForkedFromID != parent {
+		t.Errorf("ID=%q CWD=%q ParentID=%q ForkedFromID=%q, want the first session_meta", s.ID, s.CWD, s.ParentID, s.ForkedFromID)
+	}
+	if s.StartedAt == nil || s.StartedAt.Day() != 20 {
+		t.Errorf("StartedAt = %v, want the first session_meta timestamp", s.StartedAt)
+	}
+	if s.Metadata.Git.Branch != "child-branch" {
+		t.Errorf("Git.Branch = %q, want child-branch", s.Metadata.Git.Branch)
+	}
+}

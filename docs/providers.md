@@ -39,6 +39,9 @@ than simulated.
   ignored; an output with no text is kept as `[non-text output]`, and
   any other shape as `[unrecognized output]`, without marking the
   session partial.
+- **Identity:** the first `session_meta` defines the session's ID, cwd,
+  start time, parent, fork, and git context. Some child rollouts repeat
+  the parent's `session_meta` afterwards; later records are ignored.
 - **Native title:** `thread_name` from `~/.codex/session_index.jsonl`
   keyed by session `id`; otherwise a labeled request excerpt.
 - **Relationships:** `forked_from_id` and `parent_thread_id` from
