@@ -36,7 +36,10 @@ than simulated.
   - Fork: `claude --resume {id} --fork-session`
   - Clean session: `claude` (launched in the recorded cwd)
   - A session outside `~/.claude` is prefixed with
-    `CLAUDE_CONFIG_DIR=<home>` (see
+    `CLAUDE_CONFIG_DIR=<home>` only when you chose that home (the
+    environment variable, or a configured root that is exactly
+    `<home>/projects`), because the tool loads settings, hooks, and MCP
+    servers from it (see
     [configuration.md](configuration.md#provider-homes-in-prepared-commands)).
 - **Unavailable:** launching or executing any of these from Trailmark
   (MVP prepares and copies commands only, in a later phase).
@@ -79,7 +82,9 @@ than simulated.
   - Fork: `codex fork {id}`
   - Clean session: `codex` (launched in the recorded cwd)
   - A session outside `~/.codex` is prefixed with `CODEX_HOME=<home>`
-    (see
+    only when you chose that home (the environment variable, or a
+    configured root that is exactly `<home>/sessions`), because the
+    tool loads settings, hooks, and MCP servers from it (see
     [configuration.md](configuration.md#provider-homes-in-prepared-commands)).
 - **Unavailable:** launching or executing any of these from Trailmark.
 

@@ -36,6 +36,9 @@ type Prepared struct {
 	Provider  model.Provider
 	SessionID string
 	DirExists bool
+	// ConfigHome is a provider home named only by a configured root,
+	// whose settings the command will load.
+	ConfigHome string
 }
 
 // DirExists reports whether a directory currently exists. It is a
@@ -114,49 +117,69 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 // HomeEnv returns the assignment a command needs to reach the provider
 // home holding a session with this store, or "" when none is needed.
 // It is needed when that home is not the provider's default, or when
-// Trailmark's own environment points somewhere else. A store outside
-// the provider's layout names no home, so nothing is guessed.
-func HomeEnv(provider model.Provider, store string) string {
+// Trailmark's own environment points somewhere else.
+//
+// The native tool loads settings, hooks and MCP servers from that
+// home, so only a home the user chose is ever named: the default, the
+// one in Trailmark's environment, or the parent of a configured root
+// that is exactly <home>/sessions or <home>/projects. A store nested
+// deeper under a broader root names no home.
+//
+// rootHome is the home's path when only a configured root vouches for
+// it, so the caller can say whose configuration the command will use.
+// A clean session needs no history, so it never takes such a home.
+func HomeEnv(action Action, provider model.Provider, store string, roots []config.Root) (assignment, rootHome string) {
 	var variable, dotDir, subDir string
-	root := store
+	sessions := store
 	switch provider {
 	case model.ProviderCodex: // store is <home>/sessions
 		variable, dotDir, subDir = "CODEX_HOME", ".codex", "sessions"
 	case model.ProviderClaudeCode: // store is <home>/projects/<encoded>
 		variable, dotDir, subDir = "CLAUDE_CONFIG_DIR", ".claude", "projects"
-		root = filepath.Dir(store)
+		sessions = filepath.Dir(store)
 	default:
-		return ""
+		return "", ""
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil || store == "" {
-		return ""
+		return "", ""
 	}
 	defaultHome := filepath.Join(userHome, dotDir)
 	current := os.Getenv(variable)
+	// Stores are resolved paths, so compare resolved forms.
+	sessions = config.Canonical(sessions)
+	holds := func(dir string) bool { return config.Canonical(dir) == sessions }
 
-	// Stores are resolved paths, so first match the homes we know by
-	// name, which may reach the store through a symlink.
-	home := ""
+	home, fromRoot := "", false
 	for _, known := range []string{defaultHome, current} {
-		if known != "" && config.Canonical(filepath.Join(known, subDir)) == config.Canonical(root) {
-			if home, err = filepath.Abs(known); err != nil {
-				return ""
-			}
+		if known != "" && holds(filepath.Join(known, subDir)) {
+			home = known
 			break
 		}
 	}
-	if home == "" {
-		if filepath.Base(root) != subDir {
-			return ""
+	if home == "" && action != Clean {
+		for _, r := range roots {
+			dir := filepath.Clean(r.Path)
+			if r.Provider == provider && filepath.Base(dir) == subDir && holds(dir) {
+				home, fromRoot = filepath.Dir(dir), true
+				break
+			}
 		}
-		home = filepath.Dir(root)
+	}
+	if home == "" {
+		return "", ""
+	}
+	if home, err = filepath.Abs(home); err != nil {
+		return "", ""
 	}
 	canon := config.Canonical(home)
 	if canon == config.Canonical(defaultHome) && (current == "" || config.Canonical(current) == canon) {
-		return ""
+		return "", ""
 	}
-	return variable + "=" + ShellQuote(home)
+	if fromRoot {
+		rootHome = home
+	}
+	return variable + "=" + ShellQuote(home), rootHome
 }
 
 // RestrictSubagent withdraws Resume and Fork from a Claude Code

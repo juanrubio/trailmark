@@ -41,19 +41,32 @@ environment variable overrides the config directory.
 
 ## Provider homes in prepared commands
 
-A session's provider home is read from where its log is stored
-(`<home>/sessions` for Codex, `<home>/projects/<project>` for Claude
-Code). Resume, fork, and clean-session commands set `CODEX_HOME` or
-`CLAUDE_CONFIG_DIR` when that home is not the default (`~/.codex`,
-`~/.claude`), and also when the variable is set in Trailmark's own
-environment to a different home, for example:
+Codex and Claude Code load settings, hooks, and MCP servers from their
+home directory, so a command that sets `CODEX_HOME` or
+`CLAUDE_CONFIG_DIR` decides which of those run when you paste it.
+Trailmark therefore only names a home you chose:
+
+1. the provider's default (`~/.codex`, `~/.claude`);
+2. the home in that variable in Trailmark's own environment;
+3. the parent of a configured root that is exactly `<home>/sessions`
+   (Codex) or `<home>/projects` (Claude Code).
+
+A session is matched to a home by where its log is stored
+(`<home>/sessions`, or `<home>/projects/<project>`), comparing
+resolved paths. A log nested deeper under a broader root, such as an
+archive folder holding other people's logs, gets no variable.
+
+The variable is set when the home is not the default, or when
+Trailmark's environment points at a different home, for example:
 
 ```sh
 cd -- /work/project && CODEX_HOME=/data/codex codex resume <id>
 ```
 
-A log stored outside that layout, such as under a custom backup root,
-gets no variable.
+Resume and Fork use all three cases; for the third, the sheet also says
+that the command uses the settings, hooks, and MCP servers in that
+directory. Clean session needs no history, so it uses only the first
+two.
 
 ## Memory roots
 

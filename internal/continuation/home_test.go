@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/continuation"
 	"github.com/juanrubio/trailmark/internal/model"
 )
@@ -13,63 +14,98 @@ func TestHomeEnv(t *testing.T) {
 	base := t.TempDir()
 	home := filepath.Join(base, "home")
 	alt := filepath.Join(base, "alt home's")
+	archive := filepath.Join(base, "archive")
 	t.Setenv("HOME", home)
-	quoted := continuation.ShellQuote(alt)
+	quoted := "CODEX_HOME=" + continuation.ShellQuote(alt)
+	claudeQuoted := "CLAUDE_CONFIG_DIR=" + continuation.ShellQuote(alt)
 	def := func(name string) string { return filepath.Join(home, name) }
+	root := func(p model.Provider, path string) []config.Root { return []config.Root{{Provider: p, Path: path}} }
+	const codex, claude = model.ProviderCodex, model.ProviderClaudeCode
+	altSessions := filepath.Join(alt, "sessions")
+	altProject := filepath.Join(alt, "projects", "-work-p")
 	cases := []struct {
 		name     string
 		provider model.Provider
 		store    string
 		env      string
-		want     string
+		roots    []config.Root
+		want     string // Resume and Fork
+		rootHome string
+		clean    string
 	}{
-		{"codex default home", model.ProviderCodex, def(".codex/sessions"), "", ""},
-		{"codex other home", model.ProviderCodex, filepath.Join(alt, "sessions"), "", "CODEX_HOME=" + quoted},
-		{"codex default home, variable elsewhere", model.ProviderCodex, def(".codex/sessions"), alt, "CODEX_HOME=" + continuation.ShellQuote(def(".codex"))},
-		{"codex default home, variable agrees", model.ProviderCodex, def(".codex/sessions"), def(".codex"), ""},
-		{"codex other layout", model.ProviderCodex, filepath.Join(base, "backup"), alt, ""},
-		{"claude default home", model.ProviderClaudeCode, def(".claude/projects/-work-p"), "", ""},
-		{"claude other home", model.ProviderClaudeCode, filepath.Join(alt, "projects", "-work-p"), alt, "CLAUDE_CONFIG_DIR=" + quoted},
-		{"claude default home, variable elsewhere", model.ProviderClaudeCode, def(".claude/projects/-work-p"), alt, "CLAUDE_CONFIG_DIR=" + continuation.ShellQuote(def(".claude"))},
-		{"claude other layout", model.ProviderClaudeCode, filepath.Join(base, "backup", "-work-p"), alt, ""},
-		{"agy", model.ProviderAgy, filepath.Join(alt, "sessions"), alt, ""},
-		{"unknown store", model.ProviderCodex, "", alt, ""},
+		{"codex default home", codex, def(".codex/sessions"), "", nil, "", "", ""},
+		{"codex environment home", codex, altSessions, alt, nil, quoted, "", quoted},
+		{"codex default home, variable elsewhere", codex, def(".codex/sessions"), alt, nil, "CODEX_HOME=" + continuation.ShellQuote(def(".codex")), "", "CODEX_HOME=" + continuation.ShellQuote(def(".codex"))},
+		{"codex default home, variable agrees", codex, def(".codex/sessions"), def(".codex"), nil, "", "", ""},
+		{"codex configured root", codex, altSessions, "", root(codex, altSessions), quoted, alt, ""},
+		{"codex unconfigured home", codex, altSessions, "", nil, "", "", ""},
+		{"codex nested under a broad root", codex, filepath.Join(archive, "someone", "sessions"), "", root(codex, archive), "", "", ""},
+		{"codex nested under a sessions root", codex, filepath.Join(archive, "sessions", "bob", "sessions"), "", root(codex, filepath.Join(archive, "sessions")), "", "", ""},
+		{"codex root for another provider", codex, altSessions, "", root(claude, altSessions), "", "", ""},
+		{"claude default home", claude, def(".claude/projects/-work-p"), "", nil, "", "", ""},
+		{"claude environment home", claude, altProject, alt, nil, claudeQuoted, "", claudeQuoted},
+		{"claude default home, variable elsewhere", claude, def(".claude/projects/-work-p"), alt, nil, "CLAUDE_CONFIG_DIR=" + continuation.ShellQuote(def(".claude")), "", "CLAUDE_CONFIG_DIR=" + continuation.ShellQuote(def(".claude"))},
+		{"claude configured root", claude, altProject, "", root(claude, filepath.Join(alt, "projects")), claudeQuoted, alt, ""},
+		{"claude nested under a broad root", claude, filepath.Join(archive, "x", "projects", "-work-p"), "", root(claude, archive), "", "", ""},
+		{"agy", model.ProviderAgy, altSessions, alt, root(model.ProviderAgy, altSessions), "", "", ""},
+		{"unknown store", codex, "", alt, nil, "", "", ""},
 	}
 	for _, tc := range cases {
 		t.Setenv("CODEX_HOME", "")
 		t.Setenv("CLAUDE_CONFIG_DIR", "")
-		switch tc.provider {
-		case model.ProviderClaudeCode:
+		if tc.provider == claude {
 			t.Setenv("CLAUDE_CONFIG_DIR", tc.env)
-		default:
+		} else {
 			t.Setenv("CODEX_HOME", tc.env)
 		}
-		if got := continuation.HomeEnv(tc.provider, tc.store); got != tc.want {
-			t.Errorf("%s: HomeEnv = %q, want %q", tc.name, got, tc.want)
+		for _, action := range []continuation.Action{continuation.Resume, continuation.Fork, continuation.Clean} {
+			want, wantRoot := tc.want, tc.rootHome
+			if action == continuation.Clean {
+				want, wantRoot = tc.clean, ""
+			}
+			got, gotRoot := continuation.HomeEnv(action, tc.provider, tc.store, tc.roots)
+			if got != want || gotRoot != wantRoot {
+				t.Errorf("%s (%s): HomeEnv = %q, %q, want %q, %q", tc.name, action, got, gotRoot, want, wantRoot)
+			}
 		}
 	}
 }
 
-func TestHomeEnvFollowsSymlinkedSessionsDirectory(t *testing.T) {
+func TestHomeEnvComparesResolvedPaths(t *testing.T) {
 	base := t.TempDir()
-	home, elsewhere := filepath.Join(base, "home"), filepath.Join(base, "disk", "sessions")
-	for _, dir := range []string{filepath.Join(home, ".codex"), elsewhere} {
+	home := filepath.Join(base, "home")
+	disk := filepath.Join(base, "disk", "sessions")
+	real := filepath.Join(base, "real-codex")
+	link := filepath.Join(base, "linked codex")
+	for _, dir := range []string{filepath.Join(home, ".codex"), disk, filepath.Join(real, "sessions")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(elsewhere, filepath.Join(home, ".codex", "sessions")); err != nil {
-		t.Fatal(err)
+	for target, name := range map[string]string{disk: filepath.Join(home, ".codex", "sessions"), real: link} {
+		if err := os.Symlink(target, name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("CODEX_HOME", "")
-	// The scanner records the resolved directory as the store.
-	store, err := filepath.EvalSymlinks(elsewhere)
-	if err != nil {
-		t.Fatal(err)
+	// The scanner records resolved directories as stores.
+	resolved := func(path string) string {
+		out, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
-	if got := continuation.HomeEnv(model.ProviderCodex, store); got != "" {
-		t.Errorf("HomeEnv = %q, want the default home recognised", got)
+
+	t.Setenv("CODEX_HOME", "")
+	if got, _ := continuation.HomeEnv(continuation.Resume, model.ProviderCodex, resolved(disk), nil); got != "" {
+		t.Errorf("default home: HomeEnv = %q, want none", got)
+	}
+	t.Setenv("CODEX_HOME", link)
+	store := resolved(filepath.Join(real, "sessions"))
+	want := "CODEX_HOME=" + continuation.ShellQuote(link)
+	if got, rootHome := continuation.HomeEnv(continuation.Resume, model.ProviderCodex, store, nil); got != want || rootHome != "" {
+		t.Errorf("environment home: HomeEnv = %q, %q, want %q", got, rootHome, want)
 	}
 }
 
