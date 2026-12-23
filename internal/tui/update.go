@@ -15,13 +15,17 @@ import (
 
 // Update handles window, key, and background-scan messages. Any of
 // them can change what the Memories detail pane shows, so each is
-// followed by a check for Markdown still to be rendered.
+// followed by resetting the state of a replaced selection and by a
+// check for Markdown still to be rendered.
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg:
 		m.interacted = m.interacted || len(m.sessions) > 0
 	}
 	model, cmd := m.update(msg)
+	if m.memoriesOpen() {
+		m.mem.syncSelection()
+	}
 	if render := m.memRenderCmd(); render != nil {
 		cmd = tea.Batch(cmd, render)
 	}

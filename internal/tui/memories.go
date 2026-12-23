@@ -69,9 +69,12 @@ type memoriesState struct {
 	searchPrev    string
 	searchActive  bool
 	matches       []memory.Match
-	matchIdx      int  // index into the selected entry's match lines
 	activeLine    int  // highlighted source line, 0 = none
-	revealPending bool // scroll to activeLine once, then leave scrolling alone
+	activeCol     int  // rune offset of the active match in that line
+	revealPending bool // scroll to the active match once, then leave scrolling alone
+	shown         memShown
+	shownQuery    string
+	matchNotice   string // notice describing the active match
 
 	sel           int // index into visibleEntries()
 	focus         memFocus
@@ -182,9 +185,9 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 	if e, ok := st.selectedEntry(); ok {
 		keepID = e.ID
 	}
+	st.keepLayouts(st.catalog, msg.catalog)
 	st.catalog = msg.catalog
 	st.catalogGen++
-	st.rendered, st.plain, st.rawLines = memCache[[]string]{}, memCache[[]string]{}, memCache[[]memLine]{}
 	st.recomputeMatches()
 	entries := st.visibleEntries()
 	found := false
@@ -279,9 +282,6 @@ func (st *memoriesState) recomputeMatches() {
 // category changes, keeping an active search scoped to the new set.
 func (st *memoriesState) afterScopeChange() {
 	st.sel = 0
-	st.detailScroll = 0
-	st.activeLine = 0
-	st.matchIdx = 0
 	st.recomputeMatches()
 	st.clampSel()
 }
@@ -289,9 +289,6 @@ func (st *memoriesState) afterScopeChange() {
 func (st *memoriesState) moveSel(delta int) {
 	st.sel += delta
 	st.clampSel()
-	st.detailScroll = 0
-	st.activeLine = 0
-	st.matchIdx = 0
 }
 
 func (st *memoriesState) matchForSelected() *memory.Match {
@@ -476,7 +473,6 @@ func (m *appModel) onMemoriesEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if st.editing == "filter" {
 			if trimLastRune(&st.filterText) {
 				st.sel = 0
-				st.detailScroll = 0
 				st.recomputeMatches()
 				st.clampSel()
 			}
@@ -495,7 +491,6 @@ func (st *memoriesState) insertText(text string) {
 	case "filter":
 		st.filterText += text
 		st.sel = 0
-		st.detailScroll = 0
 		st.recomputeMatches()
 		st.clampSel()
 	case "search":
@@ -529,9 +524,6 @@ func (m *appModel) applyMemorySearch() {
 	}
 	st.snippets = nil
 	st.sel = 0
-	st.detailScroll = 0
-	st.activeLine = 0
-	st.matchIdx = 0
 	st.clampSel()
 }
 
@@ -552,29 +544,27 @@ func (m *appModel) memMatchStep(delta int) {
 		st.notice = "The match for this entry is in its title or description."
 		return
 	}
-	if st.activeLine == 0 {
-		if delta < 0 {
-			st.matchIdx = len(mt.Lines) - 1
-		} else {
-			st.matchIdx = 0
-		}
-	} else {
-		st.matchIdx += delta
-		if st.matchIdx >= len(mt.Lines) {
-			st.matchIdx = 0
-		}
-		if st.matchIdx < 0 {
-			st.matchIdx = len(mt.Lines) - 1
-		}
+	w := m.memDetailWidth()
+	stops := m.matchStops(mt.Entry, mt.Lines, w)
+	if len(stops) == 0 {
+		return
 	}
-	st.activeLine = mt.Lines[st.matchIdx]
+	next := 0
+	switch {
+	case st.activeLine > 0:
+		next = (st.currentStop(stops) + delta + len(stops)) % len(stops)
+	case delta < 0:
+		next = len(stops) - 1
+	}
+	st.activeLine, st.activeCol = stops[next].line, stops[next].col
 	st.revealPending = true
 	st.raw = true
 	st.focus = memFocusDetail
 	if !m.isWide() {
 		st.detailOpen = true
 	}
-	st.notice = fmt.Sprintf("Match %d of %d in this entry · source line %d", st.matchIdx+1, len(mt.Lines), st.activeLine)
+	st.notice = fmt.Sprintf("Match %d of %d in this entry · source line %d", next+1, len(stops), st.activeLine)
+	st.matchNotice = st.notice
 }
 
 // copySelectedMemory copies only on the explicit c key, never on
@@ -686,7 +676,6 @@ func (m *appModel) followMemRef(e memory.Entry, action memRefAction) {
 			st.currentProject = false
 			st.catIdx = 1 // All categories
 			st.sel = 0
-			st.detailScroll = 0
 			if st.selectEntryByID(action.entryID) {
 				st.notice = "Opened the referenced memory (scope broadened to show it)."
 				return
@@ -741,9 +730,6 @@ func (st *memoriesState) selectEntryByID(id string) bool {
 	for i, e := range st.visibleEntries() {
 		if e.ID == id {
 			st.sel = i
-			st.detailScroll = 0
-			st.activeLine = 0
-			st.matchIdx = 0
 			return true
 		}
 	}
