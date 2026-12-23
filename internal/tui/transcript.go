@@ -486,51 +486,6 @@ func highlightWithStyle(line, query string, styleMatch lipgloss.Style) string {
 	return out.String()
 }
 
-// sanitizeText strips terminal control and escape sequences from
-// log-derived text. Newlines and tabs survive; everything that
-// could move the cursor, restyle the terminal, or emit OSC
-// payloads is removed.
-func sanitizeText(s string) string {
-	var out strings.Builder
-	runes := []rune(s)
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		if r == 0x1b {
-			// Skip CSI (final byte @-~) and OSC (until ST/BEL).
-			if i+1 < len(runes) && runes[i+1] == '[' {
-				i += 2
-				for i < len(runes) && !(runes[i] >= '@' && runes[i] <= '~') {
-					i++
-				}
-				continue
-			}
-			if i+1 < len(runes) && runes[i+1] == ']' {
-				i += 2
-				for i < len(runes) {
-					if runes[i] == 0x07 {
-						break
-					}
-					if runes[i] == 0x1b && i+1 < len(runes) && runes[i+1] == '\\' {
-						i++
-						break
-					}
-					i++
-				}
-				continue
-			}
-			continue
-		}
-		if r < 0x20 && r != '\n' && r != '\t' {
-			continue
-		}
-		if r == 0x7f {
-			continue
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
-}
-
 // windowLinesScrolled windows lines around a cursor line plus an
 // extra line-scroll offset (for very long single messages).
 func windowLinesScrolled(lines []string, keepVisible, extraScroll, h int) string {
