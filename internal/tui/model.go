@@ -159,6 +159,8 @@ type appModel struct {
 	selector               selectorKind
 	selCursor              int
 	selQuery               string // project selector filter
+	cache                  listCache
+	revision               int
 	overviewFind           overviewFindState
 	overviewViewportHeight int // current scrollable area, excluding pinned actions
 	overviewScroll         int
