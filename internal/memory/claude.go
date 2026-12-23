@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,8 +21,9 @@ type claudeStore struct {
 
 // claudeStores classifies a Claude root: a direct memory directory,
 // a projects directory enumerating */memory, or a directory holding
-// Markdown notes directly. linked holds the project stores whose
-// memory directory is a symlink, which are not read.
+// Markdown notes directly. linked holds the symlinks that keep a
+// store from being read: a project's memory directory, or the whole
+// project directory.
 func claudeStores(root string) (stores, linked []claudeStore, err error) {
 	if filepath.Base(root) == "memory" {
 		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, nil, nil
@@ -34,6 +36,14 @@ func claudeStores(root string) (stores, linked []claudeStore, err error) {
 	for _, e := range entries {
 		if strings.EqualFold(filepath.Ext(e.Name()), ".md") && !e.IsDir() {
 			hasMarkdown = true
+		}
+		if e.Type()&os.ModeSymlink != 0 && !strings.HasPrefix(e.Name(), ".") {
+			// A linked project folder; whether it holds notes is not
+			// looked into.
+			link := filepath.Join(root, e.Name())
+			if target, err := os.Stat(link); err != nil || target.IsDir() {
+				linked = append(linked, claudeStore{projectDir: link})
+			}
 		}
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
@@ -199,20 +209,45 @@ func peekSessionLogCWD(path string) string {
 func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (string, []string, error) {
 	stores, linked, storesErr := claudeStores(root)
 	var skipped []string
+	// Projects known to be excluded are not named, neither as the
+	// place of a link nor as its target.
+	var hidden []string
+	hiding := opts
+	hiding.Excluded = func(path string) bool {
+		return opts.excluded(path) || slices.ContainsFunc(hidden, func(dir string) bool { return withinRoot(dir, path) })
+	}
 	seenLink := map[string]bool{}
-	skip := func(path, inside string) {
+	skip := func(path, inside, advice string) {
 		if seenLink[path] {
 			return
 		}
 		seenLink[path] = true
-		if msg := describeLink(path, inside, claudeLinkAdvice, opts); msg != "" {
+		if msg := describeLink(path, inside, advice, hiding); msg != "" {
 			skipped = append(skipped, msg)
 		}
 	}
-	for _, store := range linked {
-		if cwd, _ := store.project(ctx, opts); cwd == "" || !opts.excluded(cwd) {
-			skip(store.memDir, "")
+	for _, store := range stores {
+		if cwd, _ := store.project(ctx, opts); cwd != "" && opts.excluded(cwd) {
+			hidden = append(hidden, store.projectDir)
 		}
+	}
+	for _, store := range linked {
+		link, advice := store.memDir, claudeLinkAdvice
+		var cwd string
+		if link == "" { // the project folder: identify it from outside
+			link, advice = store.projectDir, claudeProjectLinkAdvice
+			cwd = opts.ClaudeProjectByDir[link]
+			if cwd == "" {
+				cwd = decodeClaudeProjectDir(ctx, filepath.Base(link))
+			}
+		} else {
+			cwd, _ = store.project(ctx, opts)
+		}
+		if cwd != "" && opts.excluded(cwd) {
+			seenLink[link] = true // the root's own walk may meet it again
+			continue
+		}
+		skip(link, "", advice)
 	}
 	note := ""
 	if storesErr != nil {
@@ -237,7 +272,7 @@ func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (s
 			note = err.Error()
 		}
 		for _, p := range links {
-			skip(p, store.memDir)
+			skip(p, store.memDir, claudeLinkAdvice)
 		}
 		for _, p := range outside {
 			abs, _ := filepath.Abs(p)
