@@ -7,8 +7,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -158,14 +161,49 @@ func (m *appModel) memList(w, h int) string {
 				lines = append(lines, "  "+m.styles().muted.Render(truncate(label, max(1, w-2))))
 			}
 			for _, sn := range mt.Snippets[:min(2, len(mt.Snippets))] {
-				snippet := oneLine(sn)
-				hl := highlightWithStyle(snippet, strings.TrimSpace(st.searchQuery), m.styles().match)
-				lines = append(lines, "  "+truncate(hl, max(1, w-2)))
+				query := strings.TrimSpace(st.searchQuery)
+				snippet := centreOnMatch(oneLine(sn), query, max(1, w-2))
+				lines = append(lines, "  "+highlightWithStyle(snippet, query, m.styles().match))
 			}
 		}
 		lines = append(lines, "")
 	}
 	return windowLines(lines, selectedLine, h)
+}
+
+// centreOnMatch cuts a line to w cells around the first
+// case-insensitive occurrence of query, marking removed text with an
+// ellipsis. Without an occurrence it keeps the start of the line.
+func centreOnMatch(line, query string, w int) string {
+	total := ansi.StringWidth(line)
+	if total <= w {
+		return line
+	}
+	// Lowercase rune by rune so that indexes into the lowered copy
+	// still index the original.
+	lowered := strings.Map(unicode.ToLower, line)
+	needle := strings.Map(unicode.ToLower, query)
+	if i := strings.Index(lowered, needle); i >= 0 && needle != "" {
+		runes := []rune(line)
+		at := utf8.RuneCountInString(lowered[:i])
+		end := min(len(runes), at+utf8.RuneCountInString(needle))
+		before := ansi.StringWidth(string(runes[:at]))
+		// Split the spare cells evenly, keeping one for the leading
+		// ellipsis, and give unused trailing room to the lead.
+		lead := max(1, (w-ansi.StringWidth(string(runes[at:end])))/2)
+		if skip := min(before-lead, total-w); skip > 0 {
+			// TruncateLeft keeps a wide character that straddles the
+			// cut, so cut further until the whole of it is gone.
+			cut := skip + 1
+			shortened := ansi.TruncateLeft(line, cut, "…")
+			for ansi.StringWidth(shortened) > total-skip {
+				cut++
+				shortened = ansi.TruncateLeft(line, cut, "…")
+			}
+			line = shortened
+		}
+	}
+	return truncate(line, w)
 }
 
 func (m *appModel) memCardLines(e memory.Entry, selected bool, w int) []string {
