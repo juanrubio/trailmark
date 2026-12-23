@@ -91,7 +91,7 @@ type responseItem struct {
 	CallID    string          `json:"call_id"`
 	Input     string          `json:"input"`
 	Arguments string          `json:"arguments"`
-	Output    string          `json:"output"`
+	Output    json.RawMessage `json:"output"`
 	Content   json.RawMessage `json:"content"`
 }
 
@@ -221,19 +221,41 @@ func convertItem(rec record, loc model.Locator, ts *time.Time, seq *int) ([]mode
 	case "function_call_output", "custom_tool_call_output":
 		*seq++
 		loc.RecordID = recordID
-		return []model.Message{{Seq: *seq, Role: "tool", Kind: "tool_output", Text: item.Output, Timestamp: ts, Locator: loc}}, true
+		return []model.Message{{Seq: *seq, Role: "tool", Kind: "tool_output", Text: outputText(item.Output), Timestamp: ts, Locator: loc}}, true
 	}
 	return nil, true
 }
 
+// outputText flattens a tool output, which Codex records as a string
+// or as an array of content items. Outputs without readable text leave
+// a placeholder so the call's result does not silently vanish.
+func outputText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return "[unrecognized output]"
+	}
+	if text := joinParts(raw); text != "" || len(items) == 0 {
+		return text
+	}
+	return "[non-text output]"
+}
+
 func joinParts(raw json.RawMessage) string {
-	var parts []contentPart
-	if err := json.Unmarshal(raw, &parts); err != nil {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
 		return ""
 	}
 	var texts []string
-	for _, p := range parts {
-		if p.Text != "" {
+	for _, item := range items {
+		var p contentPart
+		if json.Unmarshal(item, &p) == nil && p.Text != "" {
 			texts = append(texts, p.Text)
 		}
 	}

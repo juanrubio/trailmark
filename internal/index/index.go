@@ -22,7 +22,7 @@ import (
 
 // ParserVersion identifies the extraction logic that produced the
 // indexed rows. Bumping it forces a reindex of unchanged files.
-const ParserVersion = 3
+const ParserVersion = 4
 
 // Index is the derived-data store.
 type Index struct {

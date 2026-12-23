@@ -31,9 +31,14 @@ than simulated.
 - **Record shape:** first record `session_meta` with `id`, `timestamp`,
   `cwd`, `originator`, `cli_version`, and optional `git`,
   `forked_from_id`, and `parent_thread_id`; later `response_item`
-  records carry `message`, `function_call`, and
-  `function_call_output` payloads; `turn_context` carries a fallback
-  `cwd`.
+  records carry `message`, `function_call`, `custom_tool_call`, and
+  their `function_call_output` / `custom_tool_call_output` payloads;
+  `turn_context` carries a fallback `cwd`.
+- **Tool outputs:** `output` is either a string or an array of content
+  items. Text parts are joined and non-text items (such as images)
+  ignored; an output with no text is kept as `[non-text output]`, and
+  any other shape as `[unrecognized output]`, without marking the
+  session partial.
 - **Native title:** `thread_name` from `~/.codex/session_index.jsonl`
   keyed by session `id`; otherwise a labeled request excerpt.
 - **Relationships:** `forked_from_id` and `parent_thread_id` from
@@ -198,5 +203,5 @@ unknown if an observed command lacks a usable outcome. Recorded work is not
 an exhaustive repository diff or proof that those files still exist.
 
 Metadata lives in the derived SQLite cache through an additive migration.
-Parser version 3 forces unchanged native logs to be reindexed at the next
-scan; no source files are rewritten and no manual cache deletion is required.
+A newer parser version (currently 4) forces unchanged native logs to be
+reindexed at the next scan; no source files are rewritten and no manual cache deletion is required.
