@@ -243,6 +243,13 @@ directory clears it completely; source logs and configuration are
 untouched, and the next launch rebuilds the index from sources that
 remain included. Clearing is a cache reset, not forensic erasure.
 
+**Clear cache…** in Sources and settings removes the derived data and
+then compacts the database (`VACUUM` and a write-ahead log
+checkpoint), so **Database size** drops. It runs in the background:
+settings can be read and closed meanwhile, but not changed. If the
+data was removed but the file could not be compacted, for example
+because the disk is full, settings says so.
+
 ## Missing Claude Code sessions
 
 Choose **All projects**, **Claude Code** in the harness selector (`h`),

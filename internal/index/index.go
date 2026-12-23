@@ -594,8 +594,11 @@ func (ix *Index) Clear(ctx context.Context) error {
 		return fmt.Errorf("begin clear: %w", err)
 	}
 	defer tx.Rollback()
+	// Recreating the search table also discards the index segments
+	// that deleting its rows would leave behind.
 	for _, q := range []string{
-		`DELETE FROM messages_fts`,
+		`DROP TABLE messages_fts`,
+		ftsTable,
 		`DELETE FROM messages`,
 		`DELETE FROM sessions`,
 		`DELETE FROM meta`,
@@ -606,6 +609,22 @@ func (ix *Index) Clear(ctx context.Context) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit clear: %w", err)
+	}
+	return nil
+}
+
+// Compact returns the space freed by deleted rows to the file system:
+// VACUUM rewrites the database and the checkpoint empties the log.
+func (ix *Index) Compact(ctx context.Context) error {
+	if _, err := ix.db.ExecContext(ctx, `VACUUM`); err != nil {
+		return fmt.Errorf("vacuum index: %w", err)
+	}
+	var busy, logPages, moved int
+	if err := ix.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logPages, &moved); err != nil {
+		return fmt.Errorf("checkpoint index: %w", err)
+	}
+	if busy != 0 {
+		return errors.New("checkpoint index: database is in use")
 	}
 	return nil
 }

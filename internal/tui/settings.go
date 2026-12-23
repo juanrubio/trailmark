@@ -3,6 +3,7 @@ package tui
 import (
 	"charm.land/lipgloss/v2"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/juanrubio/trailmark/internal/scan"
 	"strings"
@@ -12,6 +13,40 @@ import (
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/model"
 )
+
+// errNotCompacted marks a clear that removed the data but could not
+// return its disk space.
+var errNotCompacted = errors.New("could not compact the database")
+
+// cacheClearedMsg reports the end of a clear started from settings.
+type cacheClearedMsg struct{ err error }
+
+// clearCacheCmd clears in the background; a large index takes a while.
+func (m *appModel) clearCacheCmd() tea.Cmd {
+	m.clearing = true
+	m.settings.status = "Clearing the cache…"
+	store, ctx := m.deps.settings, m.ctx
+	return func() tea.Msg { return cacheClearedMsg{store.ClearCache(ctx)} }
+}
+
+// finishClear reports the outcome, then rescans.
+func (m *appModel) finishClear(err error) tea.Cmd {
+	m.clearing = false
+	status := "Cache cleared. Rescanning…"
+	switch {
+	case errors.Is(err, errNotCompacted):
+		status = "Cache cleared, but " + err.Error() + ". Rescanning…"
+	case err != nil:
+		status = "Clear failed: " + err.Error()
+	}
+	if m.settings == nil {
+		m.notice = status
+	} else {
+		m.settings.status = status
+		m.reloadSettings()
+	}
+	return m.rescanCmd(true)
+}
 
 // RootInfo describes one discovery root for the settings view.
 type RootInfo struct {
@@ -102,6 +137,7 @@ type settingsState struct {
 	confirm     string
 	noRescan    bool // confirm applies without a session rescan (memory roots)
 	onConfirm   func() string
+	clearCache  bool // the pending confirmation clears the cache
 	status      string
 	roots       []RootInfo
 	settings    SettingsStatus
@@ -173,6 +209,14 @@ func (m *appModel) reloadSettings() {
 func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	st := m.settings
 	s := msg.String()
+	// While clearing, settings can be read and left, not changed.
+	if m.clearing {
+		switch s {
+		case "esc", "q", "j", "down", "k", "up":
+		default:
+			return m, nil
+		}
+	}
 	switch st.mode {
 	case "indexing-scope":
 		return m.onIndexingScopeKey(s, false)
@@ -240,6 +284,11 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "confirm":
 		switch s {
 		case "y", "enter":
+			if st.clearCache {
+				st.clearCache = false
+				st.mode = "list"
+				return m, m.clearCacheCmd()
+			}
 			msgText := ""
 			if st.onConfirm != nil {
 				msgText = st.onConfirm()
@@ -257,6 +306,7 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			st.mode = "list"
 			st.onConfirm = nil
 			st.noRescan = false
+			st.clearCache = false
 		}
 		return m, nil
 	}
@@ -322,12 +372,7 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				st.input = ""
 			case "clear-cache":
 				st.confirm = "Clearing removes Trailmark's derived index, snippets, and search data. Configuration and exclusions are kept, and source logs are never deleted. The next scan rebuilds the index from sources that remain included."
-				st.onConfirm = func() string {
-					if err := m.deps.settings.ClearCache(m.ctx); err != nil {
-						return "Clear failed: " + err.Error()
-					}
-					return "Cache cleared. Rescanning…"
-				}
+				st.clearCache = true
 				st.mode = "confirm"
 			}
 		}

@@ -364,7 +364,7 @@ when no report arrives. No-color mode leaves background painting disabled.
 | Purpose/cwd missing | Explicit unavailable labels; do not invent a goal or substitute a directory. |
 | Clipboard unavailable | Selectable command/context text and a clear failed-copy state. |
 
-Settings expose roots, exclusions, and cache clearing within the TUI. The cache-clear action explains that it removes Trailmark's derived data, preserves source logs and configuration, and that scanning can rebuild it. Keep maintenance controls out of the normal recent-work flow.
+Settings expose roots, exclusions, and cache clearing within the TUI. The cache-clear action explains that it removes Trailmark's derived data, preserves source logs and configuration, and that scanning can rebuild it. Clearing runs in the background and returns the disk space; a failure to compact is reported separately from a failure to clear. Keep maintenance controls out of the normal recent-work flow.
 
 Settings also expose **Indexing scope**. Its file-modification cutoff
 defers older files not yet indexed; cached history is retained and kept
