@@ -293,7 +293,7 @@ func TestMixedProjectSectionExcludedViaMinorityEvidence(t *testing.T) {
 	}
 }
 
-func TestFilterProjectRelatedMatchesNested(t *testing.T) {
+func TestFilterProjectMatchReplacesExactMatching(t *testing.T) {
 	cat := &memory.Catalog{Entries: []memory.Entry{
 		{ID: "1", Title: "root", ProjectCWD: "/work/repo"},
 		{ID: "2", Title: "nested", ProjectCWD: "/work/repo/sub/dir"},
@@ -303,9 +303,11 @@ func TestFilterProjectRelatedMatchesNested(t *testing.T) {
 	if len(exact) != 1 || exact[0].ID != "1" {
 		t.Fatalf("exact filter = %+v", exact)
 	}
-	related := memory.FilterEntries(cat, memory.Filter{Project: "/work/repo", ProjectRelated: true})
-	if len(related) != 2 {
-		t.Fatalf("related filter must include nested dirs but not siblings: %+v", related)
+	grouped := memory.FilterEntries(cat, memory.Filter{Project: "/work/repo", ProjectMatch: func(cwd string) bool {
+		return cwd != "/work/repo-other"
+	}})
+	if len(grouped) != 2 {
+		t.Fatalf("the predicate must decide membership: %+v", grouped)
 	}
 }
 

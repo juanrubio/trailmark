@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -53,10 +54,10 @@ type memoriesState struct {
 
 	harness model.Provider
 	project string // "" = all, "unknown" = unknown/global, else a cwd
-	// projectRelated preserves the session list's Current project
-	// matching (nested directories belong) for a carried scope;
-	// explicit p cycling chooses exact projects and clears it.
-	projectRelated bool
+	// currentProject keeps the session list's Current project
+	// matching for a carried scope; explicit p cycling chooses exact
+	// projects and clears it.
+	currentProject bool
 	catIdx         int
 
 	filterText    string
@@ -109,7 +110,7 @@ func (m *appModel) openMemories() tea.Cmd {
 		case m.project == "current":
 			if m.currentProjectAvailable() {
 				st.project = m.currentProjectRoot()
-				st.projectRelated = true
+				st.currentProject = true
 			}
 		case m.project != "":
 			st.project = m.projectPath()
@@ -205,14 +206,27 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 	st.clampSel()
 }
 
-func (st *memoriesState) filter() memory.Filter {
-	return memory.Filter{
-		Provider:       st.harness,
-		Project:        st.project,
-		Categories:     memCategorySets[st.catIdx].cats,
-		Text:           st.filterText,
-		ProjectRelated: st.projectRelated,
+// inProject is the one definition of which recorded directories
+// belong to the Current project: its root and directories inside it,
+// never its parents.
+func inProject(root string) func(cwd string) bool {
+	prefix := strings.TrimSuffix(root, string(filepath.Separator)) + string(filepath.Separator)
+	return func(cwd string) bool {
+		return cwd == root || strings.HasPrefix(cwd, prefix)
 	}
+}
+
+func (st *memoriesState) filter() memory.Filter {
+	f := memory.Filter{
+		Provider:   st.harness,
+		Project:    st.project,
+		Categories: memCategorySets[st.catIdx].cats,
+		Text:       st.filterText,
+	}
+	if st.currentProject {
+		f.ProjectMatch = inProject(st.project)
+	}
+	return f
 }
 
 // visibleEntries is the selectable list: search matches replace the
@@ -411,7 +425,7 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		st.project = options[(idx+1)%len(options)]
-		st.projectRelated = false
+		st.currentProject = false
 		st.afterScopeChange()
 	case "a":
 		st.catIdx = (st.catIdx + 1) % len(memCategorySets)
@@ -669,7 +683,7 @@ func (m *appModel) followMemRef(e memory.Entry, action memRefAction) {
 			st.filterText = ""
 			st.harness = ""
 			st.project = ""
-			st.projectRelated = false
+			st.currentProject = false
 			st.catIdx = 1 // All categories
 			st.sel = 0
 			st.detailScroll = 0
@@ -763,7 +777,7 @@ func (st *memoriesState) harnessScopeLabel() string {
 }
 
 func (st *memoriesState) projectScopeLabel() string {
-	if st.projectRelated {
+	if st.currentProject {
 		return "Current project"
 	}
 	switch st.project {

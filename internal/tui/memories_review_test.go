@@ -120,8 +120,8 @@ func TestMemoriesCurrentProjectIncludesNested(t *testing.T) {
 		ModTime: time.Now(), ProjectCWD: "/home/dev/repos/atlas/sub/dir", ProjectEvidence: "session-association",
 	})
 	openMemoriesForTest(t, m)
-	if !m.mem.projectRelated {
-		t.Fatal("carried Current project scope must keep related matching")
+	if !m.mem.currentProject {
+		t.Fatal("carried Current project scope must keep containment matching")
 	}
 	found := false
 	for _, e := range m.mem.visibleEntries() {
@@ -134,6 +134,27 @@ func TestMemoriesCurrentProjectIncludesNested(t *testing.T) {
 	}
 	if got := m.mem.projectScopeLabel(); got != "Current project" {
 		t.Errorf("scope label = %q, want Current project", got)
+	}
+}
+
+func TestMemoriesCurrentProjectExcludesParents(t *testing.T) {
+	m, loader := memTestModel(t)
+	m.project = "current"
+	m.projectRoot = "/home/dev/repos/atlas"
+	m.projectRootSet = true
+	for _, cwd := range []string{"/home/dev/repos", "/home/dev", "/home/dev/repos/atlas-other"} {
+		loader.cat.Entries = append(loader.cat.Entries, memory.Entry{
+			ID: cwd, DocumentID: cwd, Path: "/fake/parent.md",
+			Provider: model.ProviderClaudeCode, Category: memory.CategoryNote,
+			Title: "Outside " + cwd, StartLine: 1, EndLine: 1, Text: "x", RawText: "x",
+			ProjectCWD: cwd, ProjectEvidence: "session-association",
+		})
+	}
+	openMemoriesForTest(t, m)
+	for _, e := range m.mem.visibleEntries() {
+		if strings.HasPrefix(e.Title, "Outside ") {
+			t.Errorf("Current project includes a memory recorded in %s", e.ProjectCWD)
+		}
 	}
 }
 
