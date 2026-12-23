@@ -10,6 +10,8 @@ var pasteBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", "
 // pasteText flattens pasted text to one line and drops escape
 // sequences and control characters; every input is single-line.
 func pasteText(s string) string {
+	// A copied line usually brings its final break with it.
+	s = strings.Trim(s, "\r\n\u2028\u2029")
 	// Breaks go first: sanitizeText would drop a bare carriage return.
 	s = sanitizeText(pasteBreaks.Replace(s))
 	return strings.Map(func(r rune) rune {
