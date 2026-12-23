@@ -81,3 +81,14 @@ func TestMemoriesTabbedCodeBlockKeepsItsRightEnd(t *testing.T) {
 		t.Errorf("copied text must keep its tabs: %q", got)
 	}
 }
+
+func TestMemorySourcesListSkippedSymlinks(t *testing.T) {
+	m, loader := memTestModel(t)
+	loader.cat.Sources[0].Skipped = []string{"/fake/projects/a/memory: symlinked folder not followed\x1b[31m\nsecond"}
+	openMemoriesForTest(t, m)
+	send(m, "i")
+	view := m.View().Content
+	if !strings.Contains(ansi.Strip(view), "symlinked folder not followed second") || strings.Contains(view, "\x1b[31m\n") {
+		t.Errorf("skipped symlink missing or unsanitized:\n%s", ansi.Strip(view))
+	}
+}

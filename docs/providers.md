@@ -172,7 +172,8 @@ written, and no git command is run against a memory store.
 - **Location:** `~/.claude/projects/<project>/memory/` (or a directory
   named in `autoMemoryDirectory`), containing `MEMORY.md` plus topic
   notes. All `*.md` files are walked recursively; dot-directories and
-  `.git` are skipped, directory symlinks are not followed, and a file
+  `.git` are skipped, directory symlinks are not followed (see
+  Symlinked folders below), and a file
   symlink whose target escapes the approved root is reported as
   outside-root and never read.
 - **`MEMORY.md`** is the *index* category: one whole-document entry.
@@ -220,6 +221,19 @@ written, and no git command is run against a memory store.
   supporting whole-document fallback.
 - Non-UTF-8 content is replaced with the replacement character and
   noted on the document; CRLF and a leading BOM are tolerated.
+
+### Symlinked folders
+
+Directory symlinks inside a store are never followed, and nothing in
+their targets is read. Source status lists each one with its resolved
+target, or says that it is broken or loops; the source itself still
+loads. A link or target covered by an exclusion is not mentioned.
+Adding the target as a memory root is suggested only where that reads
+it as intended: a Claude memory folder or a subfolder of one (its
+notes are then not tied to a project), a whole Codex `memories` folder,
+or an extension's `notes` folder. A linked `rollout_summaries` folder
+is reported without that suggestion, because summaries read outside a
+memories directory lose their recorded project.
 
 ## Shared guarantees
 
