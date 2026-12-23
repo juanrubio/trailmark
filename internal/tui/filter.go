@@ -48,8 +48,7 @@ func (m *appModel) inWindow(s index.SessionRow) bool {
 		return false // unknown dates live under All time only
 	}
 	now := m.now()
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	cutoff := dayStart.AddDate(0, 0, -(m.windowDays - 1))
+	cutoff := calendarDay(now).AddDate(0, 0, -(m.windowDays - 1))
 	return !s.LastActivity.Before(cutoff)
 }
 
@@ -239,9 +238,24 @@ func relativeTime(t *time.Time, now time.Time) string {
 		return itoa(int(d.Minutes())) + "m ago"
 	case d < 24*time.Hour && t.Day() == now.Day():
 		return itoa(int(d.Hours())) + "h ago"
+	case calendarDay(*t).Before(calendarDay(now).AddDate(0, 0, -6)):
+		// A week or more back a weekday no longer identifies the day.
+		return t.Format(dateLayout(*t, now, "02 Jan"))
 	default:
 		return t.Format("Mon 15:04")
 	}
+}
+
+// dateLayout adds the year to base for dates outside the current year.
+func dateLayout(t, now time.Time, base string) string {
+	if t.Year() != now.Year() {
+		return base + " 2006"
+	}
+	return base
+}
+
+func calendarDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
 // dayHeading labels a session's last-active day.
@@ -249,15 +263,15 @@ func dayHeading(t *time.Time, now time.Time) string {
 	if t == nil {
 		return "Unknown date"
 	}
-	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day := calendarDay(*t)
+	today := calendarDay(now)
 	switch {
 	case day.Equal(today):
 		return "Today"
 	case day.Equal(today.AddDate(0, 0, -1)):
 		return "Yesterday"
 	default:
-		return t.Format("Mon 02 Jan")
+		return t.Format(dateLayout(*t, now, "Mon 02 Jan"))
 	}
 }
 
