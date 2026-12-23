@@ -187,7 +187,7 @@ Show only relevant keys in each view, with full help available through `?`. A fo
 | `J` / `K` | No action in the session list. | Scroll transcript text down/up by one rendered line. |
 | Page Down / Page Up | Page the focused overview. | Page transcript text down/up across the full session. |
 | Enter | Focus/open selected overview. | Open the selected search result at its matching passage. |
-| Tab / Shift-Tab | Move between visible focusable panes/controls. | Move between available controls. |
+| Tab / Shift-Tab | Wide layout: switch focus between list and overview. Narrow layout: no action, as only one pane is visible. | Move between available controls. |
 | Esc | Close input/sheet, then return from overview to list. | Return to the originating overview/results with state preserved. |
 | `p` | Project selector, including All projects and Current project. | Available through help/menu if needed. |
 | `w` | Time-window selector. | Scope selector in cross-session results. |

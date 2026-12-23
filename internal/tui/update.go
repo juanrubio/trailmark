@@ -221,6 +221,10 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 		m.move(1)
 	case "k", "up":
 		m.move(-1)
+	case "tab", "shift+tab":
+		if m.isWide() {
+			m.focus = focusOverview
+		}
 	case "enter":
 		if m.isWide() {
 			m.focus = focusOverview
@@ -275,6 +279,10 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 
 func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 	switch s {
+	case "tab", "shift+tab":
+		if m.isWide() {
+			m.focus = focusList
+		}
 	case "e":
 		m.workExpanded = !m.workExpanded
 		m.workReveal = m.overviewFind.query == ""
