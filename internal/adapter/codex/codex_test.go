@@ -86,3 +86,28 @@ func TestCapability(t *testing.T) {
 		t.Errorf("capability = %+v", c)
 	}
 }
+
+func TestToolOutputStringAndArrayShapes(t *testing.T) {
+	s, err := codex.Adapter{}.ParseFile(context.Background(), "testdata/rollout-array-output.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Partial || s.ParseErrors != 0 {
+		t.Errorf("Partial=%v errors=%d, want a complete session", s.Partial, s.ParseErrors)
+	}
+	want := []string{
+		"STRING OUTPUT",
+		"ARRAY OUTPUT\nSECOND PART",
+		"CUSTOM ARRAY OUTPUT",
+		"[non-text output]",
+		"[unrecognized output]",
+	}
+	if len(s.Messages) != len(want) {
+		t.Fatalf("Messages = %d, want %d", len(s.Messages), len(want))
+	}
+	for i, m := range s.Messages {
+		if m.Kind != "tool_output" || m.Text != want[i] {
+			t.Errorf("message %d = %s %q, want tool_output %q", i, m.Kind, m.Text, want[i])
+		}
+	}
+}
