@@ -589,7 +589,7 @@ func memRefActions(e memory.Entry) []memRefAction {
 	var out []memRefAction
 	for _, ref := range e.References {
 		if ref.Kind == "note" && ref.Status == "resolved" && ref.EntryID != "" {
-			out = append(out, memRefAction{label: "Note: " + sanitizeText(ref.Raw), entryID: ref.EntryID})
+			out = append(out, memRefAction{label: "Note: " + oneLine(ref.Raw), entryID: ref.EntryID})
 		}
 	}
 	seen := map[string]bool{}
@@ -608,7 +608,7 @@ func memRefActions(e memory.Entry) []memRefAction {
 	for _, id := range ids {
 		if !seen[id] {
 			seen[id] = true
-			out = append(out, memRefAction{label: "Session: " + sanitizeText(id), sessionID: id})
+			out = append(out, memRefAction{label: "Session: " + oneLine(id), sessionID: id})
 		}
 	}
 	return out
@@ -765,7 +765,7 @@ func (st *memoriesState) projectScopeLabel() string {
 		return "Unknown/global"
 	default:
 		// Recorded paths are untrusted display content.
-		return sanitizeText(projectName(st.project))
+		return oneLine(projectName(st.project))
 	}
 }
 
@@ -774,7 +774,7 @@ func (st *memoriesState) projectScopeLabel() string {
 // source records as global are labelled Global.
 func memEntryProjectShort(e memory.Entry) string {
 	if e.ProjectCWD != "" {
-		return sanitizeText(projectName(e.ProjectCWD))
+		return oneLine(projectName(e.ProjectCWD))
 	}
 	if e.ProjectEvidence == "global" {
 		return "Global"

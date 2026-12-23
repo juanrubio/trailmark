@@ -158,7 +158,7 @@ func (m *appModel) memList(w, h int) string {
 				lines = append(lines, "  "+m.styles().muted.Render(truncate(label, max(1, w-2))))
 			}
 			for _, sn := range mt.Snippets[:min(2, len(mt.Snippets))] {
-				snippet := strings.ReplaceAll(sanitizeText(sn), "\n", " ")
+				snippet := oneLine(sn)
 				hl := highlightWithStyle(snippet, strings.TrimSpace(st.searchQuery), m.styles().match)
 				lines = append(lines, "  "+truncate(hl, max(1, w-2)))
 			}
@@ -171,13 +171,13 @@ func (m *appModel) memList(w, h int) string {
 func (m *appModel) memCardLines(e memory.Entry, selected bool, w int) []string {
 	st := m.styles()
 	innerW := max(1, w-3)
-	title := sanitizeText(e.Title)
+	title := oneLine(e.Title)
 	if title == "" {
 		title = "(untitled)"
 	}
 	project := memEntryProjectShort(e)
 	if e.ProjectCWD != "" {
-		project += "  " + sanitizeText(shortenHome(e.ProjectCWD, m.home))
+		project += "  " + oneLine(shortenHome(e.ProjectCWD, m.home))
 	}
 	meta := providerLabel(e.Provider) + " · " + memCategoryLabel(e.Category)
 	if !e.ModTime.IsZero() {
@@ -255,11 +255,11 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 	var lines []memLine
 	add := func(text string) { lines = append(lines, memLine{text: text}) }
 	addWrapped := func(text string) {
-		for _, l := range wrap(sanitizeText(text), w) {
+		for _, l := range wrap(oneLine(text), w) {
 			add(l)
 		}
 	}
-	title := sanitizeText(e.Title)
+	title := oneLine(e.Title)
 	if title == "" {
 		title = "(untitled)"
 	}
@@ -320,7 +320,7 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 		if doc.StatusDetail != "" {
 			status += " " + doc.StatusDetail
 		}
-		for _, l := range wrap(m.styles().gold.Render(sanitizeText(status)), w) {
+		for _, l := range wrap(m.styles().gold.Render(oneLine(status)), w) {
 			add(l)
 		}
 	}
@@ -756,7 +756,7 @@ func (m *appModel) memModeLabel(e memory.Entry, w int) string {
 func memReferenceLines(e memory.Entry) []string {
 	var out []string
 	for _, ref := range e.References {
-		raw := sanitizeText(ref.Raw)
+		raw := oneLine(ref.Raw)
 		label := raw
 		switch ref.Kind {
 		case "note":
@@ -819,10 +819,10 @@ func (m *appModel) viewMemorySources(w, h int) string {
 			lines = append(lines, wrap("No memory sources were found. Add a memory location with Add memory root in Settings (, from the Sessions view), then press R to refresh.", w)...)
 		}
 		for _, src := range st.catalog.Sources {
-			lines = append(lines, m.styles().heading.Render(truncate(sanitizeText(providerLabel(src.Provider)+"  "+shortenHome(src.Root, m.home)), w)))
+			lines = append(lines, m.styles().heading.Render(truncate(oneLine(providerLabel(src.Provider)+"  "+shortenHome(src.Root, m.home)), w)))
 			state := "State: " + src.State
 			if src.Detail != "" {
-				state += " · " + sanitizeText(src.Detail)
+				state += " · " + oneLine(src.Detail)
 			}
 			lines = append(lines, wrap(state, w)...)
 			lines = append(lines, fmt.Sprintf("Documents: %d · Entries: %d", src.Documents, src.Entries), "")
@@ -836,9 +836,9 @@ func (m *appModel) viewMemorySources(w, h int) string {
 		if len(problems) > 0 {
 			lines = append(lines, m.styles().heading.Render("Documents needing attention"))
 			for _, doc := range problems {
-				line := sanitizeText(shortenHome(doc.Path, m.home)) + " · " + sanitizeText(doc.Status)
+				line := oneLine(shortenHome(doc.Path, m.home)) + " · " + oneLine(doc.Status)
 				if doc.StatusDetail != "" {
-					line += " · " + sanitizeText(doc.StatusDetail)
+					line += " · " + oneLine(doc.StatusDetail)
 				}
 				lines = append(lines, wrap(line, w)...)
 			}

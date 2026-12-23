@@ -76,3 +76,12 @@ func stringSequenceLen(seq []rune, bellEnds bool) int {
 func isBidiControl(r rune) bool {
 	return (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
 }
+
+// oneLine makes log-derived text safe for a single-line field. Apply
+// it before truncating: a tab measures as zero cells but is drawn
+// wider, and a newline adds a row.
+func oneLine(s string) string {
+	return lineBreakers.Replace(sanitizeText(s))
+}
+
+var lineBreakers = strings.NewReplacer("\n", " ", "\t", " ")
