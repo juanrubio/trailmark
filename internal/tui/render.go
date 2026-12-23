@@ -603,6 +603,8 @@ func (m *appModel) viewSheet(w, h int) string {
 		lines = append(lines, wrap("Unavailable: "+oneLine(p.Reason), w)...)
 	}
 	switch m.sheetState {
+	case "copying":
+		pinned = append(pinned, m.styles().muted.Render("Copying…"))
 	case "copied":
 		pinned = append(pinned, m.styles().accent.Render("Command copied to the clipboard."))
 	case "failed":
@@ -652,6 +654,8 @@ func (m *appModel) viewCopyPreview(w, h int) string {
 	header := []string{m.styles().heading.Render(m.copyPreview.label), "", "This is exactly what will be copied:", ""}
 	var pinned []string
 	switch m.copyState {
+	case "copying":
+		pinned = append(pinned, m.styles().muted.Render("Copying…"))
 	case "copied":
 		pinned = append(pinned, m.styles().accent.Render("Copied to the clipboard."))
 	case "failed":

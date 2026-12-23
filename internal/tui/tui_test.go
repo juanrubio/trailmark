@@ -83,9 +83,9 @@ func key(s string) tea.KeyPressMsg {
 
 func send(m *appModel, s string) {
 	_, cmd := m.Update(key(s))
-	// Content search and cache clearing run as commands; deliver
-	// their results.
-	if cmd != nil && (m.clearing || m.search != nil && m.search.running) {
+	// Content search, cache clearing and copying run as commands;
+	// deliver their results.
+	if cmd != nil && (m.clearing || m.copying || m.search != nil && m.search.running) {
 		m.Update(cmd())
 	}
 }

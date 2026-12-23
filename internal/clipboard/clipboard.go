@@ -3,7 +3,6 @@
 package clipboard
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +18,11 @@ var ErrUnavailable = errors.New("clipboard unavailable")
 type Copier interface {
 	Copy(text string) error
 }
+
+// waitDelay bounds how long a finished helper's pipes are waited on.
+// wl-copy and xclip leave a process behind to serve the selection,
+// which can keep them open.
+const waitDelay = 500 * time.Millisecond
 
 // System is the production Copier.
 type System struct{}
@@ -46,9 +50,11 @@ func (System) Copy(text string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		cmd := exec.CommandContext(ctx, path, helper[1:]...)
 		cmd.Stdin = strings.NewReader(text)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		if err := cmd.Run(); err != nil {
+		// Output is discarded to the null device, not piped, so a
+		// process left behind has no pipe to hold open there.
+		cmd.WaitDelay = waitDelay
+		// ErrWaitDelay means the helper exited successfully.
+		if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 			lastErr = err
 			cancel()
 			continue

@@ -74,6 +74,8 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pathsResolvedMsg:
 		m.onPathsResolved(msg)
 		return m, nil
+	case copyDoneMsg:
+		return m, m.finishCopy(msg)
 	case cacheClearedMsg:
 		return m, m.finishClear(msg.err)
 	case searchDoneMsg:
@@ -819,11 +821,7 @@ func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
 		m.sheet = nil
 	case "enter", "c":
 		if m.sheet != nil && m.sheet.Available && m.deps.copier != nil {
-			if err := m.deps.copier.Copy(m.sheet.Command); err != nil {
-				m.sheetState = "failed"
-			} else {
-				m.sheetState = "copied"
-			}
+			return m, m.copySheet()
 		}
 	}
 	return m, nil
@@ -889,11 +887,7 @@ func (m *appModel) onCopyPreviewKey(s string) (tea.Model, tea.Cmd) {
 		m.overlay = overlayNone
 	case "enter", "c":
 		if m.copyPreview != nil && m.deps.copier != nil {
-			if err := m.deps.copier.Copy(m.copyPreview.text); err != nil {
-				m.copyState = "failed"
-			} else {
-				m.copyState = "copied"
-			}
+			return m, m.copyPreviewed()
 		}
 	}
 	return m, nil
