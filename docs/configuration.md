@@ -75,10 +75,16 @@ folder that never existed is not reported. A root that comes from
 `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is dropped, with its sessions, when
 Trailmark starts without that variable.
 
+A root or link that cannot be followed to the end, for example through
+a chain of links to an unmounted disk, is taken to lead where it did
+last time, and those sessions are kept. Pointing it at another folder
+that exists removes them. Roots are recorded as each one is scanned, so
+this holds after a scan that was stopped early.
+
 A link that leads out of a root is followed, and Trailmark remembers in
 its index where it led. Deleting a log behind it, removing the link, or
 removing the root removes those sessions; a link whose target is
-missing keeps them. Sessions that no root or link accounts for, such as
+missing keeps them and names the missing folder. Sessions that no root or link accounts for, such as
 rows left by an earlier version, are removed only by a scan in which
 every root, folder, and link could be read.
 
