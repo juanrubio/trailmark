@@ -322,6 +322,10 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 	case "/":
 		m.filterPrev = m.filterText
 		m.filterSelPrev = m.sel
+		m.filterPathPrev = ""
+		if c, ok := m.selected(); ok {
+			m.filterPathPrev = c.row.SourcePath
+		}
 		m.overlay = overlayFilter
 	case "e":
 		if c, ok := m.selected(); ok && c.childCount > 0 {
@@ -459,8 +463,11 @@ func (m *appModel) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.filterText = m.filterPrev
 		m.sel = m.filterSelPrev
 		m.overlay = overlayNone
-		m.clampSelection()
-		m.refreshDetail()
+		// A scan may have moved it; the old position is the fallback.
+		if !m.selectSession(m.filterPathPrev) {
+			m.clampSelection()
+			m.refreshDetail()
+		}
 		return m, nil
 	case "enter":
 		m.overlay = overlayNone

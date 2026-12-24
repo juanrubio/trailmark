@@ -256,7 +256,7 @@ expanding/collapsing content must retain valid scroll bounds. A search
 or next/previous-match jump must reveal its target without retaining an
 unrelated text-scroll offset. Both line scrolling and Page Up/Down load adjacent transcript pages in either direction, including previously evicted messages, so the loading boundary never becomes a scrolling endpoint.
 
-The home-screen `/` filter remains a lightweight way to narrow recognizable cards. It must not unexpectedly replace the day-grouped overview with relevance-ranked transcript results.
+The home-screen `/` filter remains a lightweight way to narrow recognizable cards. Esc restores the previous text and selects the same session as before, even if a scan moved it; only a session that is gone falls back to its old position. It must not unexpectedly replace the day-grouped overview with relevance-ranked transcript results.
 
 ### Memories
 
