@@ -77,7 +77,7 @@ func TestMemoryIsCopiedSanitized(t *testing.T) {
 
 // A path is never rewritten: it would name another directory.
 func TestDirectoryWithControlCharactersIsNotCopied(t *testing.T) {
-	for _, dir := range []string{"/work/a\x1b[201~b", "/work/two\nlines", "/work/tab\there"} {
+	for _, dir := range []string{"/work/a\x1b[201~b", "/work/two\nlines", "/work/tab\there", "/work/gpj.\u202eexe", "/work/c1\u009bm"} {
 		m := testModel(t)
 		rows := fixtureSessions()[:1]
 		rows[0].CWD = dir
@@ -85,7 +85,7 @@ func TestDirectoryWithControlCharactersIsNotCopied(t *testing.T) {
 		m.detailFor = ""
 		send(m, "c")
 		view := m.View().Content
-		if !strings.Contains(view, "control characters") {
+		if !strings.Contains(view, "control or bidirectional") {
 			t.Errorf("%q: menu does not say why:\n%s", dir, view)
 		}
 		send(m, "enter")
