@@ -177,6 +177,8 @@ func (m *appModel) onTranscriptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch s {
 	case "esc", "q":
 		m.transcript = nil
+	case "?":
+		m.openHelp()
 	case "j", "down":
 		t.lineScroll = 0
 		if t.cursor < len(t.msgs)-1 {

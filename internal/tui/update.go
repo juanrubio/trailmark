@@ -27,6 +27,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.interacted = m.interacted || len(m.sessions) > 0
 	}
 	model, cmd := m.update(msg)
+	m.returnToOverview()
 	if m.memoriesOpen() {
 		m.mem.syncSelection()
 	}
@@ -355,8 +356,44 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// overviewPlace is where the overview was when a key opened a
+// selector, Settings or Memories over it.
+type overviewPlace struct {
+	path   string
+	scroll int
+	find   overviewFindState
+	work   bool
+}
+
+// returnToOverview puts the overview back once what was opened over it
+// has closed, or moves to the list if its session is no longer listed.
+func (m *appModel) returnToOverview() {
+	if m.returnTo == nil || m.overlay != overlayNone || m.settings != nil || m.memoriesOpen() || m.chooseIndexingScope || m.initialIndexing {
+		return
+	}
+	place := *m.returnTo
+	m.returnTo = nil
+	if m.focus != focusOverview && !m.overviewOpen {
+		return // the way back led to the list on purpose
+	}
+	for i, c := range m.cards() {
+		if c.row.SourcePath == place.path {
+			m.sel = i
+			m.refreshDetail()
+			m.overviewScroll, m.overviewFind, m.workExpanded = place.scroll, place.find, place.work
+			return
+		}
+	}
+	m.focus, m.overviewOpen = focusList, false
+}
+
 func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 	switch s {
+	case "p", "w", "h", ",", "m":
+		if c, ok := m.selected(); ok {
+			m.returnTo = &overviewPlace{c.row.SourcePath, m.overviewScroll, m.overviewFind, m.workExpanded}
+		}
+		return m.onListKey(s) // exactly as in the list
 	case "R":
 		return m, m.refresh()
 	case "tab", "shift+tab":
