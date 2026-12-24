@@ -110,7 +110,7 @@ func (m *appModel) viewMain(w, h int) string {
 func (m *appModel) renderHeader(w int) string {
 	scope := m.windowLabel() + " · " + m.projectLabel() + " · " + m.harnessLabel()
 	if m.filterText != "" {
-		scope += " · Filter: " + m.filterText
+		scope += " · Filter: " + oneLine(m.filterText)
 	}
 	left := m.styles().accent.Bold(true).Render("Trailmark") + "  " + scope
 	right := itoa(len(m.visibleSessions())) + " sessions"
@@ -143,20 +143,20 @@ func (m *appModel) renderFooter(w int) string {
 		lines = append(lines, m.styles().path.Render("Refreshing sessions…"))
 	}
 	if m.notice != "" {
-		lines = append(lines, m.styles().path.Render(m.notice))
+		lines = append(lines, m.styles().path.Render(oneLine(m.notice)))
 	}
 	if m.partialCount > 0 {
 		lines = append(lines, m.styles().gold.Render("Some logs could not be fully parsed; showing partial coverage."))
 	}
 	for _, failed := range m.failedRoots {
-		lines = append(lines, m.styles().gold.Render("Could not scan "+failed+"; its cached sessions were kept."))
+		lines = append(lines, m.styles().gold.Render("Could not scan "+oneLine(failed)+"; its cached sessions were kept."))
 	}
 	if m.overlay == overlayFilter {
 		keys := []string{"Enter", "keep", "Esc", "cancel"}
 		if n := m.filterElsewhere(); n > 0 {
 			keys = append(keys, "Tab", "show all "+itoa(n))
 		}
-		lines = append(lines, m.styles().path.Render("Filter: "+m.filterText+"_  (")+m.shortcutHints(" · ", keys...)+m.styles().path.Render(")"))
+		lines = append(lines, m.styles().path.Render("Filter: "+oneLine(m.filterText)+"_  (")+m.shortcutHints(" · ", keys...)+m.styles().path.Render(")"))
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
 	if m.focus == focusOverview || m.overviewOpen {
@@ -240,11 +240,8 @@ func (m *appModel) cardLines(c card, selected bool, w int) []string {
 		indent = "  "
 	}
 	innerW := max(1, w-3-len(indent))
-	purpose := c.row.Purpose
-	if purpose == "" {
-		purpose = "Purpose unavailable"
-	}
-	path := projectName(c.row.CWD) + "  " + shortenHome(c.row.CWD, m.home)
+	purpose := purposeOrUnavailable(c.row)
+	path := oneLine(projectName(c.row.CWD) + "  " + shortenHome(c.row.CWD, m.home))
 	meta := providerLabel(c.row.Provider)
 	if c.row.Partial {
 		meta += " · partial"
@@ -304,10 +301,7 @@ func (m *appModel) renderOverview(w, h int) string {
 		lines = append(lines, rendered...)
 		blocks = append(blocks, overviewFindBlock{source: ansi.Strip(source), start: start, end: len(lines), prefix: prefix})
 	}
-	purpose := row.Purpose
-	if purpose == "" {
-		purpose = "Purpose unavailable"
-	}
+	purpose := purposeOrUnavailable(row)
 	appendBlock(purpose, strings.Split(m.styles().purpose.Render(strings.Join(wrap(purpose, w), "\n")), "\n"), 0)
 	meta := projectName(row.CWD) + " · " + providerLabel(row.Provider)
 	if row.LastActivity != nil {
@@ -315,14 +309,16 @@ func (m *appModel) renderOverview(w, h int) string {
 	} else {
 		meta += " · date unknown"
 	}
+	meta = oneLine(meta)
 	appendBlock(meta, strings.Split(m.styles().muted.Render(strings.Join(wrap(meta, w), "\n")), "\n"), 0)
 	lines = append(lines, "")
 	lines = append(lines, m.styles().muted.Render("Directory"))
 	var directory []string
-	for _, line := range wrapPreserve(row.CWD, max(1, w-2)) {
+	cwd := oneLine(row.CWD)
+	for _, line := range wrapPreserve(cwd, max(1, w-2)) {
 		directory = append(directory, m.styles().rule.Render(m.verticalRule()+" ")+m.styles().path.Render(line))
 	}
-	appendBlock(row.CWD, directory, 2)
+	appendBlock(cwd, directory, 2)
 	if row.CWD == "" {
 		lines[len(lines)-1] = "Directory unavailable"
 	}
@@ -330,17 +326,20 @@ func (m *appModel) renderOverview(w, h int) string {
 	appendBlock(purpose, wrap(purpose, w), 0)
 	lines = append(lines, "", m.styles().muted.Render("Initial request"))
 	if ov != nil && ov.InitialRequest != "" {
-		appendBlock(ov.InitialRequest, wrap(ov.InitialRequest, w), 0)
+		request := expandTabs(sanitizeText(ov.InitialRequest))
+		appendBlock(request, wrap(request, w), 0)
 	} else {
 		lines = append(lines, "Initial request unavailable")
 	}
 	lines = append(lines, "", m.styles().muted.Render("Latest exchange"))
 	if ov != nil && (ov.LatestUser != "" || ov.LatestAssistant != "") {
 		if ov.LatestUser != "" {
-			appendBlock("User: "+ov.LatestUser, wrap("User: "+ov.LatestUser, w), 0)
+			user := "User: " + expandTabs(sanitizeText(ov.LatestUser))
+			appendBlock(user, wrap(user, w), 0)
 		}
 		if ov.LatestAssistant != "" {
-			appendBlock("Agent reported: "+ov.LatestAssistant, wrap(m.styles().gold.Render("Agent reported:")+" "+ov.LatestAssistant, w), 0)
+			reply := expandTabs(sanitizeText(ov.LatestAssistant))
+			appendBlock("Agent reported: "+reply, wrap(m.styles().gold.Render("Agent reported:")+" "+reply, w), 0)
 		}
 	} else {
 		lines = append(lines, "Latest exchange unavailable")
@@ -365,10 +364,10 @@ func (m *appModel) renderOverview(w, h int) string {
 		}
 	}
 	if row.ParentID != "" {
-		lines = append(lines, "", "Child session of "+row.ParentID)
+		lines = append(lines, "", "Child session of "+oneLine(row.ParentID))
 	}
 	if row.ForkedFrom != "" {
-		lines = append(lines, "Forked from "+row.ForkedFrom)
+		lines = append(lines, "Forked from "+oneLine(row.ForkedFrom))
 	}
 	actions := []string{m.rule(w), m.styles().muted.Render("Continue with this work"), m.paintBackground(m.styles().selected.Render(m.styles().accent.Render("[r] Resume")), true) + "   " + m.styles().accent.Render("[f] Fork") + "   " + m.styles().accent.Render("[n] Clean session")}
 	// Keep the actions at the bottom while the session detail scrolls above.
@@ -571,7 +570,7 @@ func (m *appModel) viewSheet(w, h int) string {
 	p := m.sheet
 	lines := []string{m.styles().heading.Render(p.Title), ""}
 	if p.Purpose != "" {
-		lines = append(lines, wrap(p.Purpose, w)...)
+		lines = append(lines, wrap(oneLine(p.Purpose), w)...)
 	}
 	lines = append(lines, "Provider: "+providerLabel(p.Provider), "")
 	lines = append(lines, m.styles().heading.Render("What happens"))
@@ -581,24 +580,27 @@ func (m *appModel) viewSheet(w, h int) string {
 	if target == "" {
 		target = "unavailable"
 	}
-	lines = append(lines, wrap(target, w)...)
+	lines = append(lines, wrap(oneLine(target), w)...)
 	if p.ConfigHome != "" {
 		lines = append(lines, "")
-		lines = append(lines, wrap("This command uses the settings, hooks and MCP servers in "+sanitizeText(p.ConfigHome), w)...)
+		lines = append(lines, wrap("This command uses the settings, hooks and MCP servers in "+oneLine(p.ConfigHome), w)...)
 	}
 	lines = append(lines, "", m.styles().heading.Render("Command"))
 	var pinned []string
 	if p.Available {
+		// Prepare refuses control characters, so this changes nothing
+		// in a prepared command: what is shown is what is copied.
+		command := oneLine(p.Command)
 		if m.sheetState == "failed" {
 			// One unbroken line: the terminal soft-wraps it without
 			// inserting characters, so manual selection stays exact.
-			lines = append(lines, p.Command)
+			lines = append(lines, command)
 		} else {
-			lines = append(lines, wrap(p.Command, w)...)
+			lines = append(lines, wrap(command, w)...)
 		}
 		pinned = append(pinned, "This command is prepared for copying only. Trailmark does not run it.", "It targets a POSIX shell on Linux.")
 	} else {
-		lines = append(lines, wrap("Unavailable: "+p.Reason, w)...)
+		lines = append(lines, wrap("Unavailable: "+oneLine(p.Reason), w)...)
 	}
 	switch m.sheetState {
 	case "copied":
@@ -663,7 +665,7 @@ func (m *appModel) viewCopyPreview(w, h int) string {
 	for i, line := range pinned {
 		pinned[i] = truncate(line, w)
 	}
-	body := fitPane(windowLines(wrapPreserve(m.copyPreview.text, w), m.copyScroll, bodyH), w, bodyH)
+	body := fitPane(windowLines(wrapPreserve(expandTabs(sanitizeText(m.copyPreview.text)), w), m.copyScroll, bodyH), w, bodyH)
 	return strings.Join(header, "\n") + "\n" + body + "\n" + strings.Join(pinned, "\n")
 }
 

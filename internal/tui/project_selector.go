@@ -367,7 +367,7 @@ func (m *appModel) viewProjectSelector(w, h int) string {
 		arrows = "Up/Down"
 	}
 	return m.styles().heading.Render("Project") + "\n" +
-		truncate("Type to filter: "+m.selQuery+"_", w) + "\n" +
+		truncate("Type to filter: "+oneLine(m.selQuery)+"_", w) + "\n" +
 		fitPane(windowLines(lines, m.selCursor, rows), w, rows) + "\n" +
 		m.rule(w) + "\n" + truncate(arrows+" Select  Enter Choose  Esc "+escape, w)
 }

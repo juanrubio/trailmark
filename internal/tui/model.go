@@ -246,7 +246,7 @@ func providerLabel(p model.Provider) string {
 	case model.ProviderAgy:
 		return "Antigravity"
 	default:
-		return string(p)
+		return oneLine(string(p))
 	}
 }
 

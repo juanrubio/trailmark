@@ -61,7 +61,7 @@ func overviewMetadataLines(meta model.SessionMetadata, _ model.Provider) []strin
 	if meta.Tokens.UncachedInput != nil {
 		lines = append(lines, "Tokens uncached input: "+recordedCount(meta.Tokens.UncachedInput))
 	}
-	return lines
+	return oneLines(lines)
 }
 
 func overviewWorkLines(work model.WorkSummary) []string {
@@ -76,11 +76,18 @@ func overviewWorkLines(work model.WorkSummary) []string {
 		lines = append(lines, "Work summary truncated to recorded limits")
 	}
 	if len(work.ChangedFiles) == 0 {
-		return append(lines, "Files changed: Unavailable")
+		lines = append(lines, "Files changed: Unavailable")
+	} else {
+		lines = append(lines, "Recorded files changed (tool evidence):")
+		lines = append(lines, work.ChangedFiles...)
 	}
-	lines = append(lines, "Recorded files changed (tool evidence):")
-	for _, file := range work.ChangedFiles {
-		lines = append(lines, file)
+	return oneLines(lines)
+}
+
+// oneLines flattens recorded details, which quote log text.
+func oneLines(lines []string) []string {
+	for i, line := range lines {
+		lines[i] = oneLine(line)
 	}
 	return lines
 }

@@ -119,7 +119,7 @@ func (m *appModel) viewIndexingScope(w, h int, startup bool) string {
 	}
 	lines = append(lines, m.styles().gold.Render("All history may take hours."))
 	if errorText != "" {
-		lines = append(lines, m.styles().gold.Render(errorText))
+		lines = append(lines, m.styles().gold.Render(oneLine(errorText)))
 	}
 	footer := m.shortcutHints("  ", "↑↓/jk", "Choose", "Enter", "Save", "Esc", "Back")
 	if startup {

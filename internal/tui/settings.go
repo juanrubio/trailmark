@@ -488,7 +488,7 @@ func (m *appModel) viewSettings(w, h int) string {
 			lines = append(lines, row)
 		}
 		if st.status != "" {
-			lines = append(lines, "", m.styles().gold.Render(st.status))
+			lines = append(lines, "", m.styles().gold.Render(oneLine(st.status)))
 		}
 		footer := m.rule(w) + "\n" + m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Save", "Esc", "Cancel")
 		return fitPane(strings.Join(lines, "\n"), w, max(1, h-lipgloss.Height(footer))) + "\n" + footer
@@ -504,10 +504,10 @@ func (m *appModel) viewSettings(w, h int) string {
 	lines = append(lines, m.styles().muted.Render(fmt.Sprintf("Older unindexed files deferred (last scan): %d", st.settings.Deferred)))
 	lines = append(lines, fmt.Sprintf("Indexed: %d sessions · Partial: %d · Unavailable roots: %d · Excluded (last scan): %d", st.settings.Indexed, st.settings.Partial, unavailable, st.settings.Excluded))
 	if st.settings.LastScan != "" {
-		lines = append(lines, "Last successful scan: "+st.settings.LastScan)
+		lines = append(lines, "Last successful scan: "+oneLine(st.settings.LastScan))
 	}
 	if st.settings.IndexPath != "" {
-		lines = append(lines, "Index: "+st.settings.IndexPath)
+		lines = append(lines, "Index: "+oneLine(st.settings.IndexPath))
 	}
 	size := "Unavailable"
 	if st.settings.DatabaseSizeKnown {
@@ -536,6 +536,7 @@ func (m *appModel) viewSettings(w, h int) string {
 		case "exclusion":
 			prefix = "Exclusion: "
 		}
+		label = oneLine(label)
 		row := marker + truncate(prefix+label, w-2)
 		if item.kind == "section" {
 			row = marker + m.styles().heading.Render(truncate(label, w-2))
@@ -551,7 +552,7 @@ func (m *appModel) viewSettings(w, h int) string {
 	_ = cursorLine
 	if st.status != "" {
 		lines = append(lines, "")
-		lines = append(lines, wrap(st.status, w)...)
+		lines = append(lines, wrap(oneLine(st.status), w)...)
 	}
 	footerStart := len(lines)
 	switch st.mode {
@@ -564,10 +565,10 @@ func (m *appModel) viewSettings(w, h int) string {
 		} else {
 			label = "Exclusion path: "
 		}
-		lines = append(lines, "", label+st.input+"_", m.shortcutHints(" · ", "Enter", "Save", "Esc", "Cancel"))
+		lines = append(lines, "", label+oneLine(st.input)+"_", m.shortcutHints(" · ", "Enter", "Save", "Esc", "Cancel"))
 	case "confirm":
 		lines = append(lines, "", m.styles().heading.Render("Confirm"))
-		lines = append(lines, wrap(st.confirm, w)...)
+		lines = append(lines, wrap(oneLine(st.confirm), w)...)
 		lines = append(lines, m.shortcutHints(" · ", "y/Enter", "Confirm", "Esc/n", "Cancel"))
 	default:
 		lines = append(lines, "", m.shortcutHints("  ", "↑↓/jk", "Select", "a", "Add root", "x", "Add exclusion", "d", "Remove", "R", "Rescan", "Esc", "Back"))

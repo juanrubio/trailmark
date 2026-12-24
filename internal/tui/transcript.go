@@ -354,7 +354,7 @@ func excerptOf(msg index.TranscriptMessage) index.Excerpt {
 func (m *appModel) viewTranscript(w, h int) string {
 	t := m.transcript
 	header := m.styles().heading.Render(truncate(purposeOrUnavailable(t.row), w)) + "\n" +
-		m.styles().path.Render(truncate(projectName(t.row.CWD)+"  "+t.row.CWD+" · "+providerLabel(t.row.Provider), w)) + "\n" + m.rule(w)
+		m.styles().path.Render(truncate(oneLine(projectName(t.row.CWD)+"  "+t.row.CWD+" · "+providerLabel(t.row.Provider)), w)) + "\n" + m.rule(w)
 	footer := m.rule(w) + "\n" + m.footerLines(strings.Split(m.transcriptFooter(t), "\n"), w)
 	bodyH := m.transcriptBodyHeight(t, w, h)
 	lines, cursorLine := m.transcriptLines(t, w)
@@ -372,7 +372,7 @@ func (m *appModel) transcriptBodyHeight(t *transcriptState, w, h int) int {
 
 func (m *appModel) transcriptFooter(t *transcriptState) string {
 	if t.searching {
-		return m.styles().path.Render("Search this session: "+t.query+"_  (") + m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel") + m.styles().path.Render(")")
+		return m.styles().path.Render("Search this session: "+oneLine(t.query)+"_  (") + m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel") + m.styles().path.Render(")")
 	}
 	parts := []string{m.shortcutHints("  ", "↑↓/jk", "Select", "J/K", "Scroll line", "PgUp/PgDown", "Page"), m.shortcutHints("  ", "/", "Search", "[ ]", "Matches", "e", "Expand tools", "Enter", "Toggle", "c", "Copy", "Esc", "Back")}
 	if t.status != "" {
@@ -406,7 +406,7 @@ func (m *appModel) transcriptLines(t *transcriptState, w int) ([]string, int) {
 		isTool := msg.Kind != "message"
 		expanded := t.expandAll || t.expanded[msg.Seq]
 		if isTool && !expanded {
-			first := firstLine(sanitizeText(msg.Text))
+			first := oneLine(firstLine(msg.Text))
 			lines = append(lines, marker+m.styles().muted.Render("▸ "+roleLabel(msg)+ts+"  "+truncate(first, w-12)))
 			continue
 		}
@@ -533,5 +533,5 @@ func purposeOrUnavailable(row index.SessionRow) string {
 	if row.Purpose == "" {
 		return "Purpose unavailable"
 	}
-	return row.Purpose
+	return oneLine(row.Purpose)
 }

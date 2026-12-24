@@ -70,15 +70,16 @@ func (m *appModel) stepOverviewFind(forward bool) {
 func (m *appModel) overviewFindFooter() string {
 	f := &m.overviewFind
 	if f.editing {
-		return "Find in overview: " + f.draft + "_  (Enter apply · Esc cancel)"
+		return "Find in overview: " + oneLine(f.draft) + "_  (Enter apply · Esc cancel)"
 	}
-	if f.query == "" {
+	query := oneLine(f.query)
+	if query == "" {
 		return ""
 	}
 	if len(f.matches) == 0 {
-		return "No matches in overview: " + f.query
+		return "No matches in overview: " + query
 	}
-	return fmt.Sprintf("Overview match %d of %d · %s", f.current+1, len(f.matches), f.query)
+	return fmt.Sprintf("Overview match %d of %d · %s", f.current+1, len(f.matches), query)
 }
 
 // Find visible text only. Slice the styled source by terminal cells when

@@ -276,7 +276,7 @@ func (m *appModel) viewSearch(w, h int) string {
 	st := m.search
 	header := m.styles().heading.Render("Search session content") + "\n" +
 		m.styles().muted.Render(truncate(m.windowLabel()+" · "+m.projectLabel()+" · "+m.harnessLabel(), w)) + "\n" +
-		"Query: " + truncate(st.query+searchCursor(st), max(1, w-7)) + "\n" + m.rule(w)
+		"Query: " + truncate(oneLine(st.query)+searchCursor(st), max(1, w-7)) + "\n" + m.rule(w)
 	footer := m.rule(w) + "\n" + m.footerLines(strings.Split(m.searchFooter(st), "\n"), w)
 	bodyH := h - lipgloss.Height(header) - lipgloss.Height(footer)
 	if bodyH < 1 {
@@ -287,7 +287,7 @@ func (m *appModel) viewSearch(w, h int) string {
 	entryIdx := 0
 	for gi, g := range st.groups {
 		title := purposeOrUnavailable(g.row)
-		meta := projectName(g.row.CWD) + " · " + providerLabel(g.row.Provider)
+		meta := oneLine(projectName(g.row.CWD)) + " · " + providerLabel(g.row.Provider)
 		if g.field != "" {
 			meta += " · matched in " + g.field
 		}
@@ -314,7 +314,7 @@ func (m *appModel) viewSearch(w, h int) string {
 			case "tool_call":
 				kind = "tool call"
 			}
-			snippet := strings.ReplaceAll(sanitizeText(hit.Snippet), "\n", " ")
+			snippet := snippetLine(hit.Snippet, st.query)
 			lines = append(lines, "  "+markerFor(entryIdx == st.cursor)+m.styles().muted.Render(kind+"  ")+highlightWithStyle(truncate(snippet, max(1, w-lipgloss.Width(kind)-6)), st.query, m.styles().match))
 			entryIdx++
 		}
