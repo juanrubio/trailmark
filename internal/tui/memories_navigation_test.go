@@ -84,7 +84,7 @@ func TestMemoriesMatchStateResetsWithTheSelectedEntry(t *testing.T) {
 	for name, change := range map[string]func(m *appModel){
 		"movement": func(m *appModel) { send(m, "esc"); send(m, "j") },
 		"filter":   func(m *appModel) { send(m, "/"); typeText(m, "Note b"); send(m, "enter") },
-		"harness":  func(m *appModel) { send(m, "h"); send(m, "h") },
+		"harness":  func(m *appModel) { chooseOption(t, m, "h", "Codex (1)") },
 		"refresh": func(m *appModel) {
 			loader := &memory.Catalog{Entries: []memory.Entry{second}}
 			m.Update(memoriesLoadedMsg{gen: m.mem.loadGen, catalog: loader})

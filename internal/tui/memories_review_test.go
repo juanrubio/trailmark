@@ -59,8 +59,14 @@ func TestMemoriesProjectPathSanitizedEverywhere(t *testing.T) {
 	if strings.Contains(content, "\x1b]8") || strings.Contains(content, "[31mevil") {
 		t.Error("recorded project path reached the terminal unsanitized (list or detail)")
 	}
-	// Scope header after cycling the project filter to the evil cwd.
 	send(m, "p")
+	content = m.View().Content
+	if strings.Contains(content, "\x1b]8") || strings.Contains(content, "[31mevil") {
+		t.Error("recorded project path reached the terminal unsanitized (project selector)")
+	}
+	m.Update(key("esc"))
+	// Scope header after choosing the evil cwd.
+	chooseOption(t, m, "p", evil)
 	content = m.View().Content
 	if strings.Contains(content, "\x1b]8") || strings.Contains(content, "[31mevil") {
 		t.Error("recorded project path reached the terminal unsanitized (scope header)")

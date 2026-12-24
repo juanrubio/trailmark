@@ -40,6 +40,8 @@ const (
 	selectorProject
 	selectorHarness
 	selectorReference
+	selectorMemProject // project and harness inside Memories
+	selectorMemHarness
 )
 
 // focusPane distinguishes list and overview focus in the wide layout.

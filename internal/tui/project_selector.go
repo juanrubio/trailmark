@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"iter"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -57,16 +58,35 @@ func (m *appModel) projectOptions() []selectorOption {
 			out = append(out, o)
 		}
 	}
-	for _, group := range m.projects() {
+	return append(out, m.groupOptions(m.projects(), terms, m.project, func(m *appModel, scope string) {
+		m.project = scope
+		m.afterFilterChange()
+	})...)
+}
+
+// groupOptions lists the rows of the groups that match terms. current is
+// the chosen scope, and choose applies another.
+func (m *appModel) groupOptions(groups []projectGroup, terms []string, current string, choose func(m *appModel, scope string)) []selectorOption {
+	option := func(p projectEntry, sub bool) selectorOption {
+		o := selectorOption{label: p.path, name: p.name, path: p.shortPath, count: p.count, value: p.value, sub: sub, apply: func(m *appModel) {
+			choose(m, p.value)
+		}}
+		if p.value == current {
+			o.note = "current"
+		}
+		return o
+	}
+	var out []selectorOption
+	for _, group := range groups {
 		repoMatches := matchesTerms(terms, group.name, group.shortPath, group.path)
 		var rows []selectorOption
 		for _, child := range group.children {
 			if repoMatches || matchesTerms(terms, child.name, child.shortPath, child.path) {
-				rows = append(rows, m.projectOption(child, true))
+				rows = append(rows, option(child, true))
 			}
 		}
 		if repoMatches || len(rows) > 0 {
-			parent := m.projectOption(group.projectEntry, false)
+			parent := option(group.projectEntry, false)
 			parent.context = !repoMatches
 			out = append(append(out, parent), rows...)
 		}
@@ -74,21 +94,15 @@ func (m *appModel) projectOptions() []selectorOption {
 	return out
 }
 
-func (m *appModel) projectOption(p projectEntry, sub bool) selectorOption {
-	value := p.value
-	o := selectorOption{label: p.path, name: p.name, path: p.shortPath, count: p.count, value: value, sub: sub, apply: func(m *appModel) {
-		m.project = value
-		m.afterFilterChange()
-	}}
-	if m.project == value {
-		o.note = "current"
-	}
-	return o
+// projectSelectorOpen reports whether a project selector is open, in
+// Sessions or in Memories.
+func (m *appModel) projectSelectorOpen() bool {
+	return m.overlay == overlaySelector && (m.selector == selectorProject || m.selector == selectorMemProject)
 }
 
 // highlightedProject identifies the selector row under the cursor.
 func (m *appModel) highlightedProject() string {
-	if m.overlay != overlaySelector || m.selector != selectorProject {
+	if !m.projectSelectorOpen() {
 		return ""
 	}
 	options := m.selectorOptions()
@@ -119,7 +133,7 @@ type projectEntry struct {
 	name      string
 	path      string
 	shortPath string // home shortened and safe to render
-	count     int    // all indexed sessions, whatever the time window
+	count     int    // all its sessions or memories, whatever other filters
 	latest    time.Time
 }
 
@@ -132,19 +146,32 @@ type projectGroup struct {
 
 // projects groups session directories by repository, newest activity first.
 func (m *appModel) projects() []projectGroup {
+	return m.groupProjects(func(yield func(string, time.Time) bool) {
+		for _, s := range m.sessions {
+			var at time.Time
+			if s.LastActivity != nil {
+				at = *s.LastActivity
+			}
+			if s.CWD != "" && !yield(s.CWD, at) {
+				return
+			}
+		}
+	})
+}
+
+// groupProjects groups directories by repository, newest first. Each
+// use is one session or memory recorded there, and its time.
+func (m *appModel) groupProjects(uses iter.Seq2[string, time.Time]) []projectGroup {
 	dirs := map[string]*projectEntry{}
 	members := map[string][]*projectEntry{}
 	var keys []string
-	for _, s := range m.sessions {
-		if s.CWD == "" {
-			continue
-		}
-		dir, ok := dirs[s.CWD]
+	for cwd, at := range uses {
+		dir, ok := dirs[cwd]
 		if !ok {
-			dir = &projectEntry{path: s.CWD}
-			dirs[s.CWD] = dir
-			key := s.CWD // no repository starts with repoScope
-			if repo := m.paths[s.CWD].repo; repo != "" {
+			dir = &projectEntry{path: cwd}
+			dirs[cwd] = dir
+			key := cwd // no repository starts with repoScope
+			if repo := m.paths[cwd].repo; repo != "" {
 				key = repoScope + repo
 			}
 			if members[key] == nil {
@@ -153,8 +180,8 @@ func (m *appModel) projects() []projectGroup {
 			members[key] = append(members[key], dir)
 		}
 		dir.count++
-		if s.LastActivity != nil && s.LastActivity.After(dir.latest) {
-			dir.latest = *s.LastActivity
+		if at.After(dir.latest) {
+			dir.latest = at
 		}
 	}
 	out := make([]projectGroup, 0, len(keys))
@@ -317,19 +344,23 @@ func (m *appModel) onProjectSelectorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 // shows. The height follows the unfiltered list so typing never resizes it.
 func (m *appModel) projectSelectorSize() (height, rows int) {
 	_, h, _, _ := m.viewport()
-	total := 2 // All projects and Current project
-	for _, group := range m.projects() {
-		total += 1 + len(group.children)
-	}
+	query := m.selQuery
+	m.selQuery = ""
+	total := len(m.selectorOptions())
+	m.selQuery = query
 	height = min(h, total+6)
 	return height, max(1, height-6) // border, title, query, rule, hint
 }
 
 func (m *appModel) viewProjectSelector(w, h int) string {
 	options := m.selectorOptions()
+	counted := sessionCount
+	if m.selector == selectorMemProject {
+		counted = memoryCount
+	}
 	countW := 0
 	for _, o := range options {
-		countW = max(countW, lipgloss.Width(sessionCount(o.count)))
+		countW = max(countW, lipgloss.Width(counted(o.count)))
 	}
 	branch := "└ "
 	if m.ascii {
@@ -347,7 +378,7 @@ func (m *appModel) viewProjectSelector(w, h int) string {
 			text += "  " + m.styles().path.Render(paths[i])
 		}
 		gap := max(1, w-2-lipgloss.Width(text)-countW)
-		count := sessionCount(o.count)
+		count := counted(o.count)
 		row := truncate(marker+text+strings.Repeat(" ", gap+countW-lipgloss.Width(count))+m.styles().muted.Render(count), w)
 		if i == m.selCursor {
 			row = m.paintBackground(m.styles().selected.Width(w).Render(row), true)

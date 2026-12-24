@@ -49,8 +49,8 @@ func TestMemoriesKeepsItsScopeWhileSessionsIsUnchanged(t *testing.T) {
 	m, _ := memTestModel(t)
 	m.harness = model.ProviderClaudeCode
 	openMemoriesForTest(t, m)
-	send(m, "h") // to Codex inside Memories
-	send(m, "p")
+	chooseOption(t, m, "h", "Codex (1)") // inside Memories
+	chooseOption(t, m, "p", "/home/dev/repos/infra")
 	harness, project := m.mem.harness, m.mem.project
 	send(m, "m")
 	reopenMemories(m)
@@ -75,7 +75,7 @@ func TestMemoriesStaysPutAfterFollowingASessionReference(t *testing.T) {
 	m, _ := memTestModel(t)
 	m.harness = model.ProviderCodex
 	openMemoriesForTest(t, m)
-	send(m, "h") // to All harnesses inside Memories
+	chooseOption(t, m, "h", "All harnesses") // inside Memories
 	selectMemoryForTest(t, m, "e-note")
 	e, _ := m.mem.selectedEntry()
 	// Following the reference clears the session filters itself,

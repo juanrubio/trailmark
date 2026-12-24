@@ -52,10 +52,9 @@ type memoriesState struct {
 	loadErr string
 
 	harness model.Provider
-	project string // "" = all, "unknown" = unknown/global, else a cwd
-	// scope is the session list's project scope while it is carried
-	// here, and match its rule; choosing a project with p replaces
-	// both with an exact directory.
+	project string // "" = all, memUnknown = unknown/global, else a directory
+	// scope is the chosen project as appModel.project would hold it,
+	// match its rule and label its name; "" for all and memUnknown.
 	scope        string
 	match        func(cwd string) bool
 	label        func() string
@@ -131,23 +130,10 @@ func (m *appModel) memSessionScope() memScope {
 func (m *appModel) adoptScope(s memScope) {
 	st := m.mem
 	st.sessionScope, st.harness = s, s.harness
-	st.clearProjectScope()
-	if scope := s.project; scope != "" {
-		st.scope = scope
-		st.project = m.scopePath(scope)
-		if scope == "current" {
-			st.project = s.root
-		}
-		st.match = func(cwd string) bool { return cwd != "" && m.inScope(scope, cwd) }
-		st.label = func() string { return m.scopeLabel(scope) }
-	}
+	m.setMemProject(s.project, s.root)
 	st.sel, st.detailScroll, st.activeLine = 0, 0, 0
 	st.detailOpen, st.focus = false, memFocusList
 	st.recomputeMatches()
-}
-
-func (st *memoriesState) clearProjectScope() {
-	st.project, st.scope, st.match, st.label = "", "", nil, nil
 }
 
 // memoryDirs lists the directories recorded by the loaded memories,
@@ -253,6 +239,8 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 		return
 	}
 	st.loadErr = ""
+	highlighted := m.highlightedProject()
+	defer func() { m.highlightProject(highlighted) }()
 	keepID := ""
 	oldSel := st.sel
 	if e, ok := st.selectedEntry(); ok {
@@ -477,31 +465,11 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		m.memMatchStep(-1)
 	case "h":
-		switch st.harness {
-		case "":
-			st.harness = model.ProviderClaudeCode
-		case model.ProviderClaudeCode:
-			st.harness = model.ProviderCodex
-		default:
-			st.harness = ""
-		}
-		st.afterScopeChange()
+		m.openSelector(selectorMemHarness)
 	case "p":
-		if st.catalog == nil {
-			break // no projects are known yet; keep the carried one
+		if st.catalog != nil { // before that, no projects are known
+			m.openSelector(selectorMemProject)
 		}
-		options := append([]string{""}, memory.Projects(st.catalog)...)
-		options = append(options, "unknown")
-		idx := 0
-		for i, opt := range options {
-			if opt == st.project {
-				idx = i
-				break
-			}
-		}
-		st.clearProjectScope()
-		st.project = options[(idx+1)%len(options)]
-		st.afterScopeChange()
 	case "a":
 		st.catIdx = (st.catIdx + 1) % len(memCategorySets)
 		st.afterScopeChange()
@@ -762,7 +730,7 @@ func (m *appModel) followMemRef(e memory.Entry, action memRefAction) {
 			st.matches = nil
 			st.filterText = ""
 			st.harness = ""
-			st.clearProjectScope()
+			m.setMemProject("", "")
 			st.catIdx = 1 // All categories
 			st.sel = 0
 			if st.selectEntryByID(action.entryID) {
@@ -861,7 +829,7 @@ func (st *memoriesState) projectScopeLabel() string {
 	switch st.project {
 	case "":
 		return "All projects"
-	case "unknown":
+	case memUnknown:
 		return "Unknown/global"
 	default:
 		// Recorded paths are untrusted display content.

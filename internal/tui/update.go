@@ -233,7 +233,7 @@ func (m *appModel) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case overlaySelector:
-		if m.selector == selectorProject {
+		if m.projectSelectorOpen() {
 			return m.onProjectSelectorKey(msg)
 		}
 		_, cmd := m.onSelectorKey(s)
@@ -837,6 +837,10 @@ func (m *appModel) selectorOptions() []selectorOption {
 			out = append(out, o)
 		}
 		return out
+	case selectorMemProject:
+		return m.memProjectOptions()
+	case selectorMemHarness:
+		return m.memHarnessOptions()
 	default: // selectorProject
 		return m.projectOptions()
 	}
