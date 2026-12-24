@@ -877,6 +877,7 @@ func (m *appModel) openSheet(action continuation.Action) {
 	prepared := continuation.Prepare(continuation.Request{
 		Action: action, Capability: capability, Provider: c.row.Provider,
 		SessionID: c.row.ID, CWD: c.row.CWD, Purpose: c.row.Purpose, Home: home,
+		Options: m.agentOptions()[c.row.Provider],
 	})
 	prepared = continuation.RestrictSubagent(prepared, c.row.ParentID)
 	if prepared.Available {
@@ -890,13 +891,25 @@ func (m *appModel) openSheet(action continuation.Action) {
 
 // configuredRoots copies the session roots the user configured.
 func (m *appModel) configuredRoots() []config.Root {
-	if m.deps.snapshotConfig == nil {
-		return nil
-	}
-	if cfg := m.deps.snapshotConfig(); cfg != nil {
+	if cfg := m.settingsNow(); cfg != nil {
 		return cfg.Roots
 	}
 	return nil
+}
+
+// agentOptions copies the arguments the user adds per harness.
+func (m *appModel) agentOptions() map[model.Provider][]string {
+	if cfg := m.settingsNow(); cfg != nil {
+		return cfg.AgentOptions
+	}
+	return nil
+}
+
+func (m *appModel) settingsNow() *config.Config {
+	if m.deps.snapshotConfig == nil {
+		return nil
+	}
+	return m.deps.snapshotConfig()
 }
 
 func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
