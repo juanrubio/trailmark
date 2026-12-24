@@ -112,7 +112,7 @@ func (m *appModel) renderHeader(w int) string {
 		scope += " · Filter: " + oneLine(m.filterText)
 	}
 	left := m.styles().accent.Bold(true).Render("Trailmark") + "  " + scope
-	right := itoa(len(m.visibleSessions())) + " sessions"
+	right := sessionCount(len(m.visibleSessions()))
 	line := left
 	if lipgloss.Width(left)+lipgloss.Width(right)+2 <= w {
 		line = left + strings.Repeat(" ", w-lipgloss.Width(left)-lipgloss.Width(right)) + right

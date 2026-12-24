@@ -570,7 +570,7 @@ func (m *appModel) viewSettings(w, h int) string {
 		}
 	}
 	lines = append(lines, m.styles().muted.Render(fmt.Sprintf("Older unindexed files deferred (last scan): %d", st.settings.Deferred)))
-	lines = append(lines, fmt.Sprintf("Indexed: %d sessions · Partial: %d · Unavailable roots: %d · Excluded (last scan): %d", st.settings.Indexed, st.settings.Partial, unavailable, st.settings.Excluded))
+	lines = append(lines, fmt.Sprintf("Indexed: %s · Partial: %d · Unavailable roots: %d · Excluded (last scan): %d", sessionCount(st.settings.Indexed), st.settings.Partial, unavailable, st.settings.Excluded))
 	if st.settings.LastScan != "" {
 		lines = append(lines, "Last successful scan: "+oneLine(st.settings.LastScan))
 	}
@@ -595,7 +595,7 @@ func (m *appModel) viewSettings(w, h int) string {
 		switch item.kind {
 		case "root":
 			prefix = "Root: "
-			label += fmt.Sprintf(" · %d sessions", item.root.Sessions)
+			label += " · " + sessionCount(item.root.Sessions)
 			if item.root.LastOK != "" {
 				label += " · last ok " + item.root.LastOK
 			}
