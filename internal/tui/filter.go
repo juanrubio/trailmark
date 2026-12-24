@@ -243,6 +243,8 @@ func relativeTime(t *time.Time, now time.Time) string {
 	}
 	d := now.Sub(*t)
 	switch {
+	case isFuture(*t, now):
+		return t.Format(dateLayout(*t, now, "02 Jan") + " 15:04")
 	case d < time.Minute:
 		return "just now"
 	case d < time.Hour:
@@ -256,6 +258,13 @@ func relativeTime(t *time.Time, now time.Time) string {
 		return t.Format("Mon 15:04")
 	}
 }
+
+// clockSkew is how far ahead a time may be and still read as now.
+const clockSkew = 5 * time.Minute
+
+// isFuture is a time too far ahead to be another machine's small
+// clock difference.
+func isFuture(t, now time.Time) bool { return t.Sub(now) > clockSkew }
 
 // dateLayout adds the year to base for dates outside the current year.
 func dateLayout(t, now time.Time, base string) string {
@@ -276,7 +285,12 @@ func dayHeading(t *time.Time, now time.Time) string {
 	}
 	day := calendarDay(*t)
 	today := calendarDay(now)
+	if t.After(now) && !isFuture(*t, now) {
+		day = today
+	}
 	switch {
+	case isFuture(*t, now):
+		return t.Format(dateLayout(*t, now, "Mon 02 Jan"))
 	case day.Equal(today):
 		return "Today"
 	case day.Equal(today.AddDate(0, 0, -1)):
