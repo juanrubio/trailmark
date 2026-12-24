@@ -32,7 +32,11 @@ environment variable overrides the config directory.
   Set `disable_default_roots` to `true` to scan only the
   configured roots — this is also how a default root is removed, and
   it turns off the variable-derived ones too.
-- `exclusions` are absolute paths matched on a path boundary. An
+- Every path in `roots`, `memory_roots`, and `exclusions` must be
+  absolute or start with `~/` (your home directory). Anything else,
+  including `~user/`, stops Trailmark at startup with a message naming
+  the field and the value. The file keeps `~/` as you wrote it.
+- `exclusions` are matched on a path boundary. An
   exclusion applies both to source-log paths and to a session's
   recorded working directory (project exclusion). Excluded
   transcripts are never indexed, and applying an exclusion removes

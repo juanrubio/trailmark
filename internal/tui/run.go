@@ -233,21 +233,11 @@ func absolutizePath(path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("path is required")
 	}
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		if path == "~" {
-			path = home
-		} else {
-			path = filepath.Join(home, path[2:])
-		}
+	full, err := config.ExpandPath(path)
+	if err != nil {
+		return "", err
 	}
-	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("path must be absolute: %q", path)
-	}
-	return filepath.Clean(path), nil
+	return filepath.Clean(full), nil
 }
 
 func (b *settingsBackend) AddRoot(provider model.Provider, path string) error {

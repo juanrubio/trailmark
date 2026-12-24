@@ -121,7 +121,7 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg := &Config{lastRead: data, loaded: true}
-	cfg.setValuesLocked(v)
+	cfg.setValuesLocked(v.expanded())
 	return cfg, nil
 }
 
