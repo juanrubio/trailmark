@@ -52,6 +52,9 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		wasWide := m.isWide()
 		m.width, m.height = msg.Width, msg.Height
+		if m.transcript != nil {
+			m.revealInMessage(m.transcript)
+		}
 		if m.overviewFind.query != "" {
 			m.overviewFind.reveal = true
 		}
