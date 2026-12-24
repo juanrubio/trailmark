@@ -66,8 +66,8 @@ func TestMemoriesComparesTheResolvedCurrentProject(t *testing.T) {
 	send(m, "m")
 	m.projectRoot = "/home/dev/repos/infra" // same label, other directory
 	reopenMemories(m)
-	if m.mem.project != "/home/dev/repos/infra" || !m.mem.currentProject {
-		t.Errorf("project = %q current=%v, want the newly resolved root", m.mem.project, m.mem.currentProject)
+	if m.mem.project != "/home/dev/repos/infra" || m.mem.scope != "current" {
+		t.Errorf("project = %q scope=%q, want the newly resolved root", m.mem.project, m.mem.scope)
 	}
 }
 

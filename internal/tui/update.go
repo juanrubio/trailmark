@@ -76,7 +76,10 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case memoriesLoadedMsg:
 		m.onMemoriesLoaded(msg)
-		return m, nil
+		if len(m.memoryDirs()) == 0 {
+			return m, nil
+		}
+		return m, m.resolvePathsCmd(m.sessions)
 	case memoryRenderedMsg:
 		m.onMemoryRendered(msg)
 		return m, nil

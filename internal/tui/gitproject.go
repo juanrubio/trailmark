@@ -133,18 +133,26 @@ func joinPath(base, path string) string {
 	return filepath.Join(base, path)
 }
 
-// resolvePathsCmd resolves every distinct session directory off the
-// update loop. Each scan asks again, so new worktrees are noticed.
+// resolvePathsCmd resolves every distinct session and memory directory
+// off the update loop. Each scan and memory load asks again, so new
+// worktrees are noticed. Every request covers all directories known at
+// the time, so a newer result may safely supersede an older one.
 func (m *appModel) resolvePathsCmd(lists ...[]index.SessionRow) tea.Cmd {
 	seen := map[string]bool{}
 	var dirs []string
+	add := func(dir string) {
+		if dir != "" && !seen[dir] {
+			seen[dir] = true
+			dirs = append(dirs, dir)
+		}
+	}
 	for _, rows := range lists {
 		for _, row := range rows {
-			if row.CWD != "" && !seen[row.CWD] {
-				seen[row.CWD] = true
-				dirs = append(dirs, row.CWD)
-			}
+			add(row.CWD)
 		}
+	}
+	for _, dir := range m.memoryDirs() {
+		add(dir)
 	}
 	if len(dirs) == 0 {
 		return nil
@@ -172,11 +180,13 @@ func (m *appModel) onPathsResolved(msg pathsResolvedMsg) {
 		keep = c.row.SourcePath
 	}
 	highlighted := m.highlightedProject()
+	keepMemory := m.selectedMemoryID()
 	for dir, info := range msg.paths {
 		m.paths[dir] = info
 	}
 	m.indexRepositories()
 	m.invalidateCards()
+	m.regroupMemories(keepMemory)
 	// Until the user acts, a scope nobody has replaced is still the
 	// launch default, and is decided again with the repositories known.
 	if !m.interacted && !m.manualProject && m.project == m.autoProject {
@@ -232,11 +242,13 @@ func (m *appModel) inRepo(dir, repo, root string) bool {
 }
 
 // projectPath is the directory standing for the selected project scope.
-func (m *appModel) projectPath() string {
-	if key, ok := strings.CutPrefix(m.project, repoScope); ok {
+func (m *appModel) projectPath() string { return m.scopePath(m.project) }
+
+func (m *appModel) scopePath(scope string) string {
+	if key, ok := strings.CutPrefix(scope, repoScope); ok {
 		return m.repos[key]
 	}
-	return strings.TrimPrefix(m.project, dirScope)
+	return strings.TrimPrefix(scope, dirScope)
 }
 
 func repoName(main string) string {

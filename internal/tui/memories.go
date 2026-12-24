@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -54,12 +53,14 @@ type memoriesState struct {
 
 	harness model.Provider
 	project string // "" = all, "unknown" = unknown/global, else a cwd
-	// currentProject keeps the session list's Current project
-	// matching for a carried scope; explicit p cycling chooses exact
-	// projects and clears it.
-	currentProject bool
-	catIdx         int
-	sessionScope   memScope // the session scope as of the last visit
+	// scope is the session list's project scope while it is carried
+	// here, and match its rule; choosing a project with p replaces
+	// both with an exact directory.
+	scope        string
+	match        func(cwd string) bool
+	label        func() string
+	catIdx       int
+	sessionScope memScope // the session scope as of the last visit
 
 	filterText    string
 	filterPrev    string
@@ -104,22 +105,21 @@ type memoriesState struct {
 
 func (m *appModel) memoriesOpen() bool { return m.mem != nil && m.mem.open }
 
-// memScope is the session list's harness and resolved project.
+// memScope is the session list's harness and project scope.
 type memScope struct {
 	harness model.Provider
-	project string // "" = all, else a cwd
-	current bool   // project is the Current project root
+	project string // as appModel.project; "" = all
+	root    string // the launch project root, for Current project
 }
 
 func (m *appModel) memSessionScope() memScope {
-	s := memScope{harness: m.harness}
-	switch {
-	case m.project == "current":
+	s := memScope{harness: m.harness, project: m.project}
+	if m.project == "current" {
 		if m.currentProjectAvailable() {
-			s.project, s.current = m.currentProjectRoot(), true
+			s.root = m.currentProjectRoot()
+		} else {
+			s.project = ""
 		}
-	case m.project != "":
-		s.project = m.projectPath()
 	}
 	return s
 }
@@ -127,12 +127,55 @@ func (m *appModel) memSessionScope() memScope {
 // adoptScope takes over a session scope, starting at the top of the
 // list it selects. Filter and search text stay: they narrow within
 // whatever scope is shown.
-func (st *memoriesState) adoptScope(s memScope) {
-	st.sessionScope = s
-	st.harness, st.project, st.currentProject = s.harness, s.project, s.current
+func (m *appModel) adoptScope(s memScope) {
+	st := m.mem
+	st.sessionScope, st.harness = s, s.harness
+	st.clearProjectScope()
+	if scope := s.project; scope != "" {
+		st.scope = scope
+		st.project = m.scopePath(scope)
+		if scope == "current" {
+			st.project = s.root
+		}
+		st.match = func(cwd string) bool { return cwd != "" && m.inScope(scope, cwd) }
+		st.label = func() string { return m.scopeLabel(scope) }
+	}
 	st.sel, st.detailScroll, st.activeLine = 0, 0, 0
 	st.detailOpen, st.focus = false, memFocusList
 	st.recomputeMatches()
+}
+
+func (st *memoriesState) clearProjectScope() {
+	st.project, st.scope, st.match, st.label = "", "", nil, nil
+}
+
+// memoryDirs lists the directories recorded by the loaded memories,
+// which need not include any that a session recorded.
+func (m *appModel) memoryDirs() []string {
+	if m.mem == nil {
+		return nil
+	}
+	return memory.Projects(m.mem.catalog)
+}
+
+func (m *appModel) selectedMemoryID() string {
+	if m.mem == nil {
+		return ""
+	}
+	e, _ := m.mem.selectedEntry()
+	return e.ID
+}
+
+// regroupMemories keeps the same entry selected when newly resolved
+// directories change which entries the scope lists.
+func (m *appModel) regroupMemories(keepID string) {
+	if m.mem == nil {
+		return
+	}
+	m.mem.recomputeMatches()
+	if !m.mem.selectEntryByID(keepID) {
+		m.mem.clampSel()
+	}
 }
 
 // openMemories lazily creates the view, carrying the session list's
@@ -144,12 +187,12 @@ func (m *appModel) openMemories() tea.Cmd {
 	scope := m.memSessionScope()
 	if m.mem == nil {
 		m.mem = &memoriesState{open: true}
-		m.mem.adoptScope(scope)
+		m.adoptScope(scope)
 		return m.loadMemoriesCmd()
 	}
 	m.mem.open = true
 	if scope != m.mem.sessionScope {
-		m.mem.adoptScope(scope)
+		m.adoptScope(scope)
 	}
 	if m.mem.catalog == nil && !m.mem.loading {
 		return m.loadMemoriesCmd()
@@ -238,16 +281,6 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 	st.clampSel()
 }
 
-// inProject is the one definition of which recorded directories
-// belong to the Current project: its root and directories inside it,
-// never its parents.
-func inProject(root string) func(cwd string) bool {
-	prefix := strings.TrimSuffix(root, string(filepath.Separator)) + string(filepath.Separator)
-	return func(cwd string) bool {
-		return cwd == root || strings.HasPrefix(cwd, prefix)
-	}
-}
-
 func (st *memoriesState) filter() memory.Filter {
 	f := memory.Filter{
 		Provider:   st.harness,
@@ -255,8 +288,9 @@ func (st *memoriesState) filter() memory.Filter {
 		Categories: memCategorySets[st.catIdx].cats,
 		Text:       st.filterText,
 	}
-	if st.currentProject {
-		f.ProjectMatch = inProject(st.project)
+	if st.match != nil {
+		// The predicate decides; Project only has to be non-empty.
+		f.Project, f.ProjectMatch = st.scope, st.match
 	}
 	return f
 }
@@ -450,8 +484,8 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
+		st.clearProjectScope()
 		st.project = options[(idx+1)%len(options)]
-		st.currentProject = false
 		st.afterScopeChange()
 	case "a":
 		st.catIdx = (st.catIdx + 1) % len(memCategorySets)
@@ -701,8 +735,7 @@ func (m *appModel) followMemRef(e memory.Entry, action memRefAction) {
 			st.matches = nil
 			st.filterText = ""
 			st.harness = ""
-			st.project = ""
-			st.currentProject = false
+			st.clearProjectScope()
 			st.catIdx = 1 // All categories
 			st.sel = 0
 			if st.selectEntryByID(action.entryID) {
@@ -795,8 +828,8 @@ func (st *memoriesState) harnessScopeLabel() string {
 }
 
 func (st *memoriesState) projectScopeLabel() string {
-	if st.currentProject {
-		return "Current project"
+	if st.label != nil {
+		return st.label()
 	}
 	switch st.project {
 	case "":

@@ -5,6 +5,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
 )
@@ -111,16 +113,19 @@ func TestMemoriesCurrentProjectIncludesNested(t *testing.T) {
 	m, loader := memTestModel(t)
 	// Session scope: Current project rooted at the fixture repo.
 	m.project = "current"
-	m.projectRoot = "/home/dev/repos/atlas"
+	base := config.Canonical(t.TempDir())
+	root := filepath.Join(base, "repos", "atlas")
+	mkdirs(t, filepath.Join(root, "sub", "dir"), root+"-other")
+	m.projectRoot = root
 	m.projectRootSet = true
 	loader.cat.Entries = append(loader.cat.Entries, memory.Entry{
 		ID: "e-nested", DocumentID: "d-nested", Path: "/fake/projects/atlas/memory/nested.md",
 		Provider: model.ProviderClaudeCode, Category: memory.CategoryNote,
 		Title: "Nested dir note", StartLine: 1, EndLine: 1, Text: "x", RawText: "x",
-		ModTime: time.Now(), ProjectCWD: "/home/dev/repos/atlas/sub/dir", ProjectEvidence: "session-association",
+		ModTime: time.Now(), ProjectCWD: filepath.Join(root, "sub", "dir"), ProjectEvidence: "session-association",
 	})
 	openMemoriesForTest(t, m)
-	if !m.mem.currentProject {
+	if m.mem.scope != "current" {
 		t.Fatal("carried Current project scope must keep containment matching")
 	}
 	found := false
@@ -140,9 +145,12 @@ func TestMemoriesCurrentProjectIncludesNested(t *testing.T) {
 func TestMemoriesCurrentProjectExcludesParents(t *testing.T) {
 	m, loader := memTestModel(t)
 	m.project = "current"
-	m.projectRoot = "/home/dev/repos/atlas"
+	base := config.Canonical(t.TempDir())
+	root := filepath.Join(base, "repos", "atlas")
+	mkdirs(t, filepath.Join(root, "sub", "dir"), root+"-other")
+	m.projectRoot = root
 	m.projectRootSet = true
-	for _, cwd := range []string{"/home/dev/repos", "/home/dev", "/home/dev/repos/atlas-other"} {
+	for _, cwd := range []string{filepath.Dir(root), base, root + "-other"} {
 		loader.cat.Entries = append(loader.cat.Entries, memory.Entry{
 			ID: cwd, DocumentID: cwd, Path: "/fake/parent.md",
 			Provider: model.ProviderClaudeCode, Category: memory.CategoryNote,
