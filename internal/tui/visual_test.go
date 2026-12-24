@@ -95,7 +95,7 @@ func TestVisualLongCommandFallback(t *testing.T) {
 	send(m, "r")
 	command := "cd '/" + strings.Repeat("long-directory/", 20) + "' && codex resume session"
 	m.sheet.Command = command
-	send(m, "enter")
+	send(m, "c")
 	if !strings.Contains(ansi.Strip(m.View().Content), command) {
 		t.Fatal("manual clipboard fallback changed or clipped command")
 	}

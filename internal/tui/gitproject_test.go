@@ -75,7 +75,7 @@ func sessionsAt(cwds ...string) []index.SessionRow {
 	return rows
 }
 
-func launch(launchDir, home string, rows []index.SessionRow) *appModel {
+func launchedAt(launchDir, home string, rows []index.SessionRow) *appModel {
 	m := newModel(context.Background(), dataDeps{}, nil, launchDir, home, rows)
 	m.now = func() time.Time { return testNow }
 	m.chooseAutomaticWindow()
@@ -158,7 +158,7 @@ func TestResolvePathBareRepositoryWorktrees(t *testing.T) {
 
 func TestRepositoryRowGroupsDirectoriesAndWorktrees(t *testing.T) {
 	f := newRepoFixture(t)
-	m := launch(f.plain, "/fictional", sessionsAt(f.app, f.sub, f.wtSub, f.module, f.clone, f.gone, f.base))
+	m := launchedAt(f.plain, "/fictional", sessionsAt(f.app, f.sub, f.wtSub, f.module, f.clone, f.gone, f.base))
 	resolve(m)
 	m.project = ""
 	m.openSelector(selectorProject)
@@ -202,7 +202,7 @@ func TestRepositoryRowGroupsDirectoriesAndWorktrees(t *testing.T) {
 
 func TestSingleDirectoryRepositoryHasOneRow(t *testing.T) {
 	f := newRepoFixture(t)
-	m := launch(f.plain, "/fictional", sessionsAt(f.sub, f.sub))
+	m := launchedAt(f.plain, "/fictional", sessionsAt(f.sub, f.sub))
 	resolve(m)
 	m.openSelector(selectorProject)
 	options := m.selectorOptions()[2:]
@@ -213,7 +213,7 @@ func TestSingleDirectoryRepositoryHasOneRow(t *testing.T) {
 
 func TestProjectQueryReachesSubordinateRows(t *testing.T) {
 	f := newRepoFixture(t)
-	m := launch(f.plain, "/fictional", sessionsAt(f.app, f.wtSub))
+	m := launchedAt(f.plain, "/fictional", sessionsAt(f.app, f.wtSub))
 	resolve(m)
 	send(m, "p")
 	typeKeys(m, "feature docs")
@@ -230,7 +230,7 @@ func TestCurrentProjectCoversLinkedWorktrees(t *testing.T) {
 		"worktree, main sessions":          {f.wt, f.sub},
 		"subdirectory, root sessions":      {f.sub, f.app},
 	} {
-		m := launch(tc.launch, "/fictional", sessionsAt(tc.session, f.clone, f.module, f.gone, f.base))
+		m := launchedAt(tc.launch, "/fictional", sessionsAt(tc.session, f.clone, f.module, f.gone, f.base))
 		resolve(m)
 		if m.project != "current" || visibleDirs(m) != tc.session {
 			t.Errorf("%s: project=%q shows %s", name, m.project, visibleDirs(m))
@@ -242,14 +242,14 @@ func TestResolutionArrivalKeepsSelectionAndChosenScope(t *testing.T) {
 	f := newRepoFixture(t)
 	rows := sessionsAt(f.wtSub, f.app, f.clone)
 	// The user moved before results arrived: nothing is rescoped.
-	m := launch(f.plain, "/fictional", rows)
+	m := launchedAt(f.plain, "/fictional", rows)
 	send(m, "j")
 	resolve(m)
 	if c, _ := m.selected(); c.row.CWD != f.app || m.project != "" {
 		t.Fatalf("selection moved: %q project=%q", c.row.CWD, m.project)
 	}
 	// A chosen scope survives, and the selection follows its session.
-	m = launch(f.app, "/fictional", rows)
+	m = launchedAt(f.app, "/fictional", rows)
 	choose(t, m, "All projects", false)
 	send(m, "j")
 	resolve(m)
@@ -258,7 +258,7 @@ func TestResolutionArrivalKeepsSelectionAndChosenScope(t *testing.T) {
 	}
 	// Under Current project a newly included worktree session does not
 	// take the selection.
-	m = launch(f.app, "/fictional", rows)
+	m = launchedAt(f.app, "/fictional", rows)
 	if m.project != "current" || visibleDirs(m) != f.app {
 		t.Fatalf("fallback before results: %q %s", m.project, visibleDirs(m))
 	}
@@ -272,7 +272,7 @@ func TestRescanResolvesNewWorktrees(t *testing.T) {
 	f := newRepoFixture(t)
 	later := filepath.Join(f.base, "app-later")
 	rows := sessionsAt(f.app, later)
-	m := launch(f.app, "/fictional", rows)
+	m := launchedAt(f.app, "/fictional", rows)
 	resolve(m)
 	if visibleDirs(m) != f.app {
 		t.Fatalf("missing path grouped: %s", visibleDirs(m))
@@ -290,7 +290,7 @@ func TestRescanResolvesNewWorktrees(t *testing.T) {
 
 func TestInitResolvesPaths(t *testing.T) {
 	f := newRepoFixture(t)
-	m := launch(f.app, "/fictional", sessionsAt(f.wtSub))
+	m := launchedAt(f.app, "/fictional", sessionsAt(f.wtSub))
 	var run func(tea.Cmd)
 	run = func(cmd tea.Cmd) {
 		if cmd == nil {
@@ -324,7 +324,7 @@ func TestHomeAndRootAreNotProjectRootsForDescendants(t *testing.T) {
 		rows := sessionsAt(home, notes, other)
 		// Launched at home: only the home directory's own sessions,
 		// both before and after resolution.
-		m := launch(home, home, rows)
+		m := launchedAt(home, home, rows)
 		for range 2 {
 			if m.project != "current" || visibleDirs(m) != home {
 				t.Fatalf("dotfiles=%v at home: project=%q shows %s", dotfiles, m.project, visibleDirs(m))
@@ -332,7 +332,7 @@ func TestHomeAndRootAreNotProjectRootsForDescendants(t *testing.T) {
 			resolve(m)
 		}
 		// Launched below home: that directory only.
-		m = launch(notes, home, rows)
+		m = launchedAt(notes, home, rows)
 		resolve(m)
 		if visibleDirs(m) != notes {
 			t.Fatalf("dotfiles=%v below home: %s", dotfiles, visibleDirs(m))
@@ -345,7 +345,7 @@ func TestHomeAndRootAreNotProjectRootsForDescendants(t *testing.T) {
 		}
 	}
 	root := string(filepath.Separator)
-	m := launch(root, home, sessionsAt(root, notes))
+	m := launchedAt(root, home, sessionsAt(root, notes))
 	if m.project == "current" && visibleDirs(m) != root {
 		t.Fatalf("filesystem root swallowed %s", visibleDirs(m))
 	}

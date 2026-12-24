@@ -82,7 +82,7 @@ func TestValidationContinuationExplanation(t *testing.T) {
 	if m.sheet == nil || !strings.Contains(m.View().Content, "no inherited history") {
 		t.Error("clean sheet must explain that no history is inherited")
 	}
-	send(m, "enter") // copy command (fake clipboard)
+	send(m, "c") // copy command (fake clipboard)
 	if m.sheetState != "copied" {
 		t.Error("copy command must succeed against the fake clipboard without executing anything")
 	}

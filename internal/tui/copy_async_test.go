@@ -23,7 +23,7 @@ func copying(t *testing.T, m *appModel, keys ...string) tea.Cmd {
 
 func TestCopyingRunsOutsideTheUpdateLoop(t *testing.T) {
 	for name, keys := range map[string][]string{
-		"sheet":   {"r", "enter"},
+		"sheet":   {"r", "c"},
 		"preview": {"c", "enter", "enter"},
 	} {
 		m := testModel(t)
@@ -57,7 +57,7 @@ func TestCopyingRunsOutsideTheUpdateLoop(t *testing.T) {
 func TestLateCopyResultDoesNotMarkAnotherItem(t *testing.T) {
 	// The sheet was closed and another one opened.
 	m := testModel(t)
-	cmd := copying(t, m, "r", "enter")
+	cmd := copying(t, m, "r", "c")
 	send(m, "esc")
 	send(m, "n")
 	m.Update(cmd())
@@ -78,8 +78,8 @@ func TestLateCopyResultDoesNotMarkAnotherItem(t *testing.T) {
 
 	// A newer copy is running; the older result must not speak for it.
 	m = testModel(t)
-	first := copying(t, m, "r", "enter")
-	second := copying(t, m, "enter")
+	first := copying(t, m, "r", "c")
+	second := copying(t, m, "c")
 	m.Update(first())
 	if m.sheetState == "copied" {
 		t.Error("older copy reported for the newer one")

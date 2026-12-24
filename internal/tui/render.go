@@ -383,7 +383,7 @@ func (m *appModel) renderOverview(w, h int) string {
 	}
 	actions := []string{m.rule(w), m.styles().muted.Render("Continue with this work"), m.paintBackground(m.styles().selected.Render(m.styles().accent.Render("[r] Resume")), true) + "   " + m.styles().accent.Render("[f] Fork") + "   " + m.styles().accent.Render("[n] Clean session")}
 	// Keep the actions at the bottom while the session detail scrolls above.
-	for _, line := range wrap("Opens command preparation; no agent is launched.", w) {
+	for _, line := range wrap("Opens a sheet first. Nothing starts until you confirm there.", w) {
 		actions = append(actions, m.styles().muted.Render(line))
 	}
 	if w < 58 {
@@ -575,86 +575,6 @@ func (m *appModel) emptyState(w int) string {
 		return "No sessions in the last 7 days.\n\nPress w and choose All time to see older work."
 	}
 	return "No sessions in the current scope.\n\nActive scope: " + m.windowLabel() + " · " + m.projectLabel() + " · " + m.harnessLabel() + "\nPress w, p, or h to adjust the scope."
-}
-
-// sheetSize is the space the sheet is drawn in: the whole view while
-// its command is to be selected by hand, inside a panel otherwise.
-func (m *appModel) sheetSize() (int, int) {
-	w, h, _, _ := m.viewport()
-	if selectableState(m.sheetState) {
-		return w, h
-	}
-	return w - 4, h - 2
-}
-
-func (m *appModel) viewSheet(w, h int) string {
-	if m.sheet == nil {
-		return ""
-	}
-	p := m.sheet
-	lines := []string{m.styles().heading.Render(p.Title), ""}
-	if p.Purpose != "" {
-		lines = append(lines, wrap(oneLine(p.Purpose), w)...)
-	}
-	lines = append(lines, "Provider: "+providerLabel(p.Provider), "")
-	lines = append(lines, m.styles().heading.Render("What happens"))
-	lines = append(lines, wrap(p.History, w)...)
-	lines = append(lines, "", m.styles().heading.Render("Target directory"))
-	target := p.TargetDir
-	if target == "" {
-		target = "unavailable"
-	}
-	lines = append(lines, wrap(oneLine(target), w)...)
-	if p.ConfigHome != "" {
-		lines = append(lines, "")
-		lines = append(lines, wrap("This command uses the settings, hooks and MCP servers in "+oneLine(p.ConfigHome), w)...)
-	}
-	lines = append(lines, "", m.styles().heading.Render("Command"))
-	var pinned []string
-	if p.Available {
-		// Prepare refuses control characters, so this changes nothing
-		// in a prepared command: what is shown is what is copied.
-		command := oneLine(p.Command)
-		if selectableState(m.sheetState) {
-			// One unbroken line: the terminal soft-wraps it without
-			// inserting characters, so manual selection stays exact.
-			lines = append(lines, command)
-		} else {
-			lines = append(lines, wrap(command, w)...)
-		}
-		pinned = append(pinned, "This command is prepared for copying only. Trailmark does not run it.", "It targets a POSIX shell on Linux.")
-	} else {
-		lines = append(lines, wrap("Unavailable: "+oneLine(p.Reason), w)...)
-	}
-	switch m.sheetState {
-	case "copying":
-		pinned = append(pinned, m.styles().muted.Render("Copying…"))
-	case "copied":
-		pinned = append(pinned, m.styles().accent.Render("Command copied to the clipboard."))
-	default:
-		if selectableState(m.sheetState) {
-			pinned = append(pinned, wrap(copyStatus(m.sheetState), w)...)
-		}
-	}
-	if p.Available {
-		pinned = append(pinned, "Enter/c Copy command  ↑↓/jk Scroll  Esc Back")
-	} else {
-		pinned = append(pinned, "↑↓/jk Scroll  Esc Back")
-	}
-	bodyH := h - len(pinned)
-	if bodyH < 1 {
-		bodyH = 1
-	}
-	for i, line := range pinned {
-		pinned[i] = truncate(line, w)
-	}
-	body := scrolledLines(lines, &m.sheetScroll, bodyH)
-	if selectableState(m.sheetState) {
-		body = m.frame(body, w, bodyH)
-	} else {
-		body = fitPane(body, w, bodyH)
-	}
-	return body + "\n" + strings.Join(pinned, "\n")
 }
 
 func (m *appModel) viewCopyMenu(w, h int) string {
