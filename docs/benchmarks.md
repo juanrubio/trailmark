@@ -89,14 +89,34 @@ kinds of term, 719 ms where 606 messages matched. The time grows with
 the amount of text in scope. Searching inside the large transcript this
 way takes 100 to 300 ms.
 
+## Large archive (10,000 sessions)
+
+Measured 2026-12-24 on the same machine, with the corpus and index on
+its home disk and other builds running (load average 3 to 6): 10,000
+synthetic sessions, 1,529,812,278 bytes (1.42 GiB) of JSONL. One run.
+
+| Metric | Measured |
+| --- | --- |
+| First scan | 9 min 8 s wall-clock, 2 min 39 s CPU |
+| Next scan, nothing changed | 1.2 s |
+| Index size | 3,684,806,656 bytes (3.4 GiB) |
+| Cached list opening | 93 ms |
+| Search `upload`, all sessions | 8.3 s |
+| Search `deployment worker`, all sessions | 9.8 s |
+| Search `"search index"`, all sessions | 0.3 s |
+| Search `->`, which reads every message | 4.1 s |
+
+Each query ran once, in this order. The corpus vocabulary has 256
+words, so a common word matches far more messages than in real logs.
+The 200 ms search target is missed at this size too.
+
 ## What users should expect
 
-Indexing and search costs depend on transcript sizes and message
-counts, not session count alone. **No duration is stated for large
-archives**: the multi-hour cold scan recorded below was measured when
-every save read the whole search table, which no longer happens, and
-nothing that large has been measured since. Do not extrapolate from
-the small corpus above.
+Indexing and search costs depend on transcript sizes, message counts,
+and disk speed, not session count alone. The large archive above took
+minutes, where the multi-hour cold scan recorded below was measured
+when every save read the whole search table. These are single runs on
+one machine: do not read them as an estimate for another collection.
 
 First-run scope choices now let users defer unindexed files older than
 7 or 30 days, based on file modification time, or choose All history.
@@ -112,8 +132,8 @@ background and can be cancelled with Esc.
 
 ## Historical measurements (10,000 sessions, 2026-10-15)
 
-These figures predate the change above and have **not** been
-re-measured. Measured at Phase 4 commit `e42ba02` plus the
+These figures predate the changes above; see [Large
+archive](#large-archive-10000-sessions) for current ones. Measured at Phase 4 commit `e42ba02` plus the
 uncommitted Phase 5 tree, on Linux 7.0.0-38-generic. The corpus and
 index live outside the repository (`~/bench-trailmark`) and are never
 committed. Cold indexing used about 2 h 18 min of CPU time (not

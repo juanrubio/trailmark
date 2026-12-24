@@ -119,7 +119,7 @@ func (m *appModel) viewIndexingScope(w, h int, startup bool) string {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, m.styles().gold.Render("All history may take hours."))
+	lines = append(lines, m.styles().gold.Render("All history may take a long time."))
 	if errorText != "" {
 		lines = append(lines, m.styles().gold.Render(oneLine(errorText)))
 	}

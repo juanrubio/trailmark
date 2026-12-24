@@ -2,48 +2,84 @@
 
 A local, keyboard-first TUI for remembering recent coding-agent work, browsing what your agents saved to memory, and deciding how to continue.
 
-See what you worked on over the last few days, recognize each session's purpose and project path, and decide whether to resume it, fork it, or start a clean session in that area. Press `m` to browse the memories Claude Code and Codex have saved — read-only, searchable, and clearly a separate mode from the session list.
+See what you worked on over the last few days, recognize each session's purpose and project path, and decide whether to resume it, fork it, or start a clean session in that area. Works with Claude Code, Codex, and Antigravity (`agy`). Press `m` to browse the memories Claude Code and Codex have saved — read-only, searchable, and clearly a separate mode from the session list.
 
-![Trailmark in action: browsing recent coding sessions, filtering by harness, searching a transcript, and preparing a resume command](docs/media/showcase.gif)
+![Trailmark in action: browsing recent coding sessions, searching all of them and opening a match, finding a project by typing, preparing a resume command, and reading saved memories](docs/media/showcase.gif)
 
-*Recorded from the application using fictional sessions. [Recreate the demo](tapes/README.md).*
+*Recorded from the application using fictional sessions and memories. [Recreate the demo](tapes/README.md).*
 
-**Status:** MVP implemented (Phases 1–5) — recent-work overview, continuation preparation and copying, transcript reading, content search, and sources/settings with the full derived-data lifecycle — plus read-only browsing and search of Claude Code and Codex memory stores. Performance measurements are in [docs/benchmarks.md](docs/benchmarks.md) and scripted validation in [docs/validation.md](docs/validation.md). The project name has not been cleared.
+**Status:** the MVP is complete (Phases 1–5) — recent-work overview, continuation preparation and copying, transcript reading, content search, and sources/settings with the full derived-data lifecycle — plus Antigravity sessions and read-only browsing and search of Claude Code and Codex memory stores. Performance measurements are in [docs/benchmarks.md](docs/benchmarks.md) and scripted validation in [docs/validation.md](docs/validation.md). The project name has not been cleared.
 
 ## Install
 
 Download the binary for your platform from the [latest release](https://github.com/juanrubio/trailmark/releases/latest), verify it against the release's `SHA256SUMS`, make it executable if needed, put it on your PATH as `trailmark`, and run `trailmark --version` to confirm. Release binaries are standalone and do not require Go. Trailmark needs an interactive terminal; it reads native session logs and memory files on this machine only — source logs and memory files are never modified. Other platforms can build from source with the Go version declared in `go.mod` (see [Development](#development)).
 
+### Upgrading
+
+Close every open Trailmark window before starting a new version. The first start may convert the index, which needs free disk space of about the index's own size, and then reads your logs again. Do not open a converted index with an older version: to go back, first delete the index file (its path is shown under `,`), and the older version builds a new one. Your logs and memory files are not touched either way.
+
 ## Core workflows
 
 - **Remember recent work:** scan a seven-day overview across projects and agents without having to enter a search query.
+- **Find a project:** press `p` and type part of its name or path. A repository's directories and worktrees are grouped under it.
 - **Choose how to continue:** compare a session's purpose, directory, and latest context before choosing resume, fork, or a clean session.
-- **Inspect when needed:** open the transcript or search its contents to resolve a question. This is a secondary MVP workflow.
+- **Inspect when needed:** press `t` to read a transcript, or `s` to search the text of every session in scope and open a result at its match.
 - **Browse saved memories:** press `m` to open the read-only Memories view for Claude Code and Codex memory stores, with filters, full-text search, rendered/raw Markdown, and explicit `R` refresh.
 
-## First release
+### Main keys
 
-- Linux first, with macOS release binaries; native Claude Code, Codex, and Antigravity (`agy`) session logs, plus Claude Code and Codex memory stores.
-- Choose how much history to index on first launch, then follow a dedicated progress screen. Press Esc to stop and browse sessions already saved; later launches open cached sessions immediately while refreshing in the background.
-- Launch `trailmark` into the last seven days of the project you are in — when it has recorded sessions — grouped by day and ordered by last session activity; launched elsewhere it shows all projects. If that scope is empty, automatically try 30 days, then All time, to show available history. `p` switches scope at any time.
+| Key | Action |
+| --- | --- |
+| `↑` `↓` or `j` `k`, `Enter` | Select a session, open its overview |
+| `p`, `w`, `h` | Choose project, time window, harness |
+| `/` | Filter the list; in an overview or transcript, find text in it |
+| `s` | Search the text of all sessions in scope |
+| `t` | Read the transcript; `[` and `]` move between matches |
+| `r`, `f`, `n` | Prepare a resume, fork, or clean-session command |
+| `c` | Copy a directory, message, or other context |
+| `m` | Switch between sessions and memories |
+| `R`, `,` | Refresh; sources and settings |
+| `?`, `q` | Help for the current view; quit |
+
+[UX.md](UX.md#6-navigation-and-keyboard-contract) has the complete list.
+
+## Features
+
+**Sessions**
+
+- Native Claude Code, Codex, and Antigravity session logs, on Linux first, with macOS release binaries. Antigravity has no command-line fork, so only resume and clean session are offered for it.
+- Launch `trailmark` into the last seven days of the project you are in — when it has recorded sessions — grouped by day and ordered by last session activity; launched elsewhere it shows all projects. If that scope is empty, it automatically tries 30 days, then All time, to show available history.
 - Use the time selector to show Today, 3 days, 7 days, 30 days, or All time. An explicit time choice stays fixed; otherwise choosing a project or harness automatically finds the smallest populated window from 7 days, 30 days, and All time. The seven-day default does not limit retained history.
+- Session cards give purpose and project/path visual priority, with an adjacent overview where space permits. The purpose is the native title or a clearly labeled request excerpt, followed by the latest substantive exchange. An agent's completion claim is not proof of success.
+- The overview shows recorded models, reasoning effort, Git context, token usage, and latest-turn outcome. Press `e` with Overview focused to expand recorded file and command activity; missing provider data is explicitly unavailable.
+- When a list filter finds nothing in the current scope but matches elsewhere, `Tab` widens the scope to show those sessions.
+
+**Search**
+
+- Search runs over conversation and tool text within the current project, time, and harness scope, and lists the best-matching sessions with highlighted snippets. A word also matches longer words that start with it (`deploy` finds *deployment*); quotes find an exact phrase.
+- Symbols such as `->`, emoji, and text in scripts without spaces between words, such as Chinese and Japanese, are found anywhere in a message.
+
+**Continuing work**
+
+- Resume, fork, and clean-session choices state their history behavior and exact target directory. Trailmark prepares and copies validated native commands where supported; it does not launch agents.
+- Copy selected context together with its source reference.
+
+**Memories**
+
+- Notes and consolidated sections by default, with harness, project, and category filters, content search with source locations, rendered Markdown (`v` toggles raw source), and source status (`i`). Project scope is labelled Unknown/global rather than guessed, and extra locations are added with the `memory_roots` config key or in settings.
+
+**Privacy and settings**
+
+- Source logs and memory files are read-only and session data stays on-device, with exclusion controls, cache clearing, and visible indexing status. Trailmark has no network features.
+- When a log folder is temporarily missing or unreadable, its sessions stay listed and the folder is named.
 - Choose Green, Blue, Amber, or Monokai in settings (`,` → Theme); the choice is saved and adapts to light/dark terminals.
-- Keep the launch interface to `trailmark`, `--help`, and `--version`; normal operations live inside the TUI.
-- Scan compact session cards that give purpose and project/path visual priority, with an adjacent overview where space permits.
-- Switch between all projects and the current project while keeping repository and worktree context visible.
-- Filter by harness with `h`: All harnesses, Codex, Claude Code, or Antigravity. Combine it with time and project filters; the same scope applies to transcript-content search.
-- Show a purpose label from the native title or a clearly labeled request excerpt, plus the latest substantive exchange. An agent's completion claim is not proof of success.
-- Inspect recorded models, reasoning effort, Git context, token usage, and latest-turn outcome in the Overview. Press `e` with Overview focused to expand recorded file and command activity; missing provider data is explicitly unavailable.
-- Present resume, fork, and clean-session choices with their history behavior and exact target directory. The first release prepares/copies validated native commands where supported; it does not launch agents.
-- Read transcripts, search their contents with matching snippets and passage navigation, and explicitly copy selected context with its source reference.
-- Press `m` for a read-only Memories view of Claude Code and Codex memory stores: notes and consolidated sections by default, with harness/project/category filters, content search with source locations, rendered Markdown (`v` toggles raw source), source status (`i`), and explicit `R` refresh. Memory files are never modified, project scope is labelled Unknown/global rather than guessed, and extra locations are added with the `memory_roots` config key or in settings.
-- Keep source logs read-only and session data on-device, with exclusion controls, cache clearing, and visible indexing status.
+- The launch interface is `trailmark`, `--help`, and `--version`; everything else lives inside the TUI.
 
 Next enhancements include bookmarks, personal labels, previewable Markdown context export, and related-session navigation. Semantic search, generated summaries, and additional adapters are deferred until the recent-work overview is validated. Future adapters may include GitHub Copilot CLI, Muse Code, Pi, and OpenCode.
 
 ## First-run indexing and speed
 
-The first launch builds a local index of your Claude Code and Codex logs.
+The first launch builds a local index of your session logs.
 Choose files modified in the **last 7 days**, **last 30 days** (recommended),
 or **all history**. You can expand this later under **Sources and settings**
 (`,`) → **Indexing scope**. The cutoff uses the log file's modification time,
@@ -51,13 +87,15 @@ not dates inside the conversation. It skips older files that have never
 been indexed; sessions already cached remain available and are refreshed.
 The `w` time filter changes what you see, not what gets indexed.
 
-**A large archive can take hours to index.** A development benchmark of
-10,000 synthetic sessions (1.19 GiB of logs) recorded approximately
-**2 hours 18 minutes of CPU time**, producing a **2.9 GiB index**. Opening
-the cached list of those sessions took **103 ms**. These are historical
-measurements on one machine, not a wall-clock estimate for your collection
-or a fresh benchmark of this release. Indexing has since become faster; an archive of that size has not been re-measured. Log size, message count, disk speed,
-and CPU matter more than session count alone. See the
+**A large archive takes a while to index.** In a benchmark with 10,000
+synthetic sessions (1.42 GiB of logs), the first scan took about
+**9 minutes** and produced a **3.4 GiB index**; the next scan, with nothing
+changed, took about a second. Opening the cached list of those sessions took
+under 0.1 seconds. This is one measurement on one machine that was busy with
+other work, not an estimate for your collection: log size, message count,
+disk speed, and CPU matter more than session count alone. Searching a very
+common word across all of those sessions took 8 to 10 seconds; the project,
+time, and harness scope narrows what is searched. See the
 [benchmark setup and limitations](docs/benchmarks.md).
 
 Start with recent files to avoid parsing an entire archive. A large recent
@@ -65,8 +103,6 @@ log can still take time: the progress screen remains animated while a file
 is being processed, even if the counts are unchanged. **Esc** stops the
 scan and opens sessions already saved; the next scan reuses completed,
 unchanged files and retries the interrupted file. Source logs stay read-only.
-The new progress screen and scope options make indexing controllable;
-they do not speed up parsing or database writes for files you include.
 
 ## Requirements
 
