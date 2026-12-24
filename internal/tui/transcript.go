@@ -26,6 +26,8 @@ type transcriptState struct {
 	searchPrev string
 	matches    []int          // matching seq numbers, ascending
 	matchPos   int            // index into matches, -1 when none active
+	matchIn    int            // match within that message, -1 for its last
+	reveal     bool           // keep it in view: the user has not moved since
 	markQuery  string         // the query matches belong to
 	marked     map[int]string // marked text of loaded matching messages
 	markedFrom int            // the seq range marks were asked for
@@ -176,6 +178,10 @@ func (m *appModel) onTranscriptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch s {
+	case "j", "down", "k", "up", "J", "K", "pgdown", "pgup", "e", "enter":
+		t.reveal = false // the user has moved on; do not pull them back
+	}
+	switch s {
 	case "esc", "q":
 		m.transcript = nil
 	case "?":
@@ -300,7 +306,7 @@ func (m *appModel) runTranscriptSearch(t *transcriptState) {
 		t.status = "No matches in this session."
 		return
 	}
-	t.matchPos = 0
+	t.matchPos, t.matchIn = 0, 0
 	if cur, ok := t.current(); ok {
 		for i, seq := range seqs {
 			if seq >= cur.Seq {
@@ -317,12 +323,15 @@ func (m *appModel) transcriptMatchStep(t *transcriptState, delta int) {
 		t.status = "No matches. Press / to search this session."
 		return
 	}
-	t.matchPos += delta
-	if t.matchPos >= len(t.matches) {
-		t.matchPos = 0
-	}
-	if t.matchPos < 0 {
-		t.matchPos = len(t.matches) - 1
+	// First through the marked matches of this message, then on.
+	if next := t.matchIn + delta; next >= 0 && next < t.matchesIn(t.matches[t.matchPos]) {
+		t.matchIn = next
+	} else {
+		t.matchPos = (t.matchPos + delta + len(t.matches)) % len(t.matches)
+		t.matchIn = 0
+		if delta < 0 {
+			t.matchIn = -1
+		}
 	}
 	m.transcriptRevealMatch(t)
 }
@@ -335,6 +344,8 @@ func (m *appModel) transcriptRevealMatch(t *transcriptState) {
 		t.expanded[msg.Seq] = true // reveal matching tool activity
 	}
 	t.status = fmt.Sprintf("Match %d of %d", t.matchPos+1, len(t.matches))
+	t.reveal = true
+	m.revealInMessage(t)
 }
 
 func roleLabel(msg index.TranscriptMessage) string {

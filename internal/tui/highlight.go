@@ -52,6 +52,7 @@ func (m *appModel) applyMarks(msg marksMsg) {
 		return
 	}
 	t.marked = msg.marked
+	m.revealInMessage(t)
 }
 
 // renderSnippet brackets and accents the matches SQLite marked, so
