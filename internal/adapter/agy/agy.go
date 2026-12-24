@@ -423,6 +423,16 @@ func (a Adapter) lookupSummary(convID, appDataDir string) (Summary, bool) {
 	return sum, ok
 }
 
+// Superseded reports whether another log now replaces the one at path:
+// a compact transcript whose full sibling exists. The file itself need
+// not have changed.
+func (Adapter) Superseded(path string) (replacement string, ok bool) {
+	if !hasSiblingFullTranscript(path) {
+		return "", false
+	}
+	return filepath.Join(filepath.Dir(path), "transcript_full.jsonl"), true
+}
+
 func isChunkPath(path string) bool {
 	return filepath.Base(filepath.Dir(filepath.Dir(path))) == "chunks"
 }

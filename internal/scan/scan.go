@@ -68,6 +68,14 @@ type Scanner struct {
 	// unreadable holds the folders and link targets this scan could
 	// not list; nothing under them is deleted. Protected by mu.
 	unreadable []string
+	// replaced holds logs that take over from an indexed one, so the
+	// indexing scope does not defer them. Protected by mu.
+	replaced map[string]bool
+}
+
+// superseder is an adapter whose logs can be replaced by another file.
+type superseder interface {
+	Superseded(path string) (replacement string, ok bool)
 }
 
 // Scan walks every effective root. Roots and folders that cannot be
@@ -110,6 +118,7 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	}
 	sc.stale = stale
 	sc.unreadable = nil
+	sc.replaced = map[string]bool{}
 	roots, err := sc.Roots(ctx, sc.Config)
 	if err != nil {
 		return stats, err
@@ -405,6 +414,19 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 			return err
 		}
 	}
+	// Checked before the unchanged-file skip: the log that replaces
+	// this one is a different file.
+	if s, ok := ad.(superseder); ok {
+		if replacement, gone := s.Superseded(canon); gone {
+			stats.Skipped++
+			if !wasIndexed {
+				return nil
+			}
+			stats.Pruned++
+			sc.replaced[replacement] = true
+			return sc.Index.Remove(ctx, canon)
+		}
+	}
 	info, err := os.Stat(canon)
 	if err != nil {
 		stats.Failed++
@@ -418,7 +440,7 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 		stats.Skipped++
 		return nil
 	}
-	if !wasIndexed && !sc.cutoff.IsZero() && info.ModTime().Before(sc.cutoff) {
+	if !wasIndexed && !sc.replaced[canon] && !sc.cutoff.IsZero() && info.ModTime().Before(sc.cutoff) {
 		stats.Deferred++
 		return nil
 	}
