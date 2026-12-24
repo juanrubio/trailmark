@@ -49,11 +49,11 @@ func New(t testing.TB) *Server {
 }
 
 // Env is the environment in which "tmux" means this server, with more
-// entries added.
+// entries added. The developer's own tmux settings are out of reach.
 func (s *Server) Env(more ...string) []string {
 	env := slices.DeleteFunc(os.Environ(), func(e string) bool {
 		name, _, _ := strings.Cut(e, "=")
-		return slices.Contains([]string{"TMUX", "TMUX_PANE", "TMUX_TMPDIR", "HOME"}, name)
+		return slices.Contains([]string{"TMUX", "TMUX_PANE", "TMUX_TMPDIR", "HOME", "XDG_CONFIG_HOME"}, name)
 	})
 	return append(append(env, "TMUX_TMPDIR="+s.dir, "HOME="+s.dir), more...)
 }

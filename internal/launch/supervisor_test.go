@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -117,6 +118,7 @@ func TestHowTheAgentEnded(t *testing.T) {
 		{"failed", "echo sorry; exit 3", "The agent ended with status 3. Press Enter to close."},
 		{"failed with a changed terminal", "stty raw -echo; exit 1", "The agent ended with status 1. Press Enter to close."},
 		{"crashed", "kill -SEGV $$", "The agent ended with status 139. Press Enter to close."},
+		{"crashed while another program had the terminal", "set -m; sh -c 'kill -KILL $PPID'", "The agent ended with status 137. Press Enter to close."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -139,6 +141,32 @@ func TestHowTheAgentEnded(t *testing.T) {
 			srv.WaitFor("the window to close", func() bool { return srv.Gone(pane) })
 		})
 	}
+}
+
+// Without its supervisor, an agent in Trailmark's own terminal would
+// keep reading and writing behind Trailmark.
+func TestKilledSupervisorTakesItsAgentAlong(t *testing.T) {
+	srv, s, dir := tmuxtest.Start(t), Store{Dir: t.TempDir()}, t.TempDir()
+	path := scripted(t, s, dir, `trap 'touch hung-up; exit' HUP; echo ready; stty raw -echo; `+untilDone)
+	pane := srv.Window(nil, self(t), "direct", path)
+	srv.WaitForText(pane, "ready")
+	running, err := s.Running()
+	if err != nil || len(running) != 1 {
+		t.Fatalf("Running = %+v, %v", running, err)
+	}
+	if err := syscall.Kill(running[0].PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	srv.WaitForText(pane, "back in Trailmark: The agent was interrupted")
+	if _, err := os.Stat(filepath.Join(dir, "hung-up")); err != nil {
+		t.Error("the agent was not told, or Trailmark did not wait for it")
+	}
+	if state, err := s.State(path); err != nil || state != Ended {
+		t.Errorf("state %v, %v, want Ended", state, err)
+	}
+	// Enter ends a line only if the terminal is as it was before.
+	srv.Run("send-keys", "-t", pane, "hello", "Enter")
+	srv.WaitForText(pane, "read: hello")
 }
 
 func TestAgentThatCannotStart(t *testing.T) {

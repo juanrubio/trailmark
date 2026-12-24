@@ -157,7 +157,9 @@ func (m *appModel) onOpened(msg openedMsg) tea.Cmd {
 	switch {
 	case r.changed != nil:
 		m.opening.check = *r.changed
-		m.opening.notice = "The tmux sessions have changed. Look again, and press Enter again."
+		if r.changed.reason == "" && !m.opening.warned() { // those explain themselves
+			m.opening.notice = "The tmux sessions have changed. Look again, and press Enter again."
+		}
 		return nil
 	case errors.Is(r.err, errWindowGone):
 		m.opening.notice = "That window has closed."

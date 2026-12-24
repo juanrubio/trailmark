@@ -21,8 +21,9 @@ make run ARGS="--help"  # run without building
 Everything needed to verify a change runs offline. Tests use synthetic
 fixtures (`internal/adapter/*/testdata`, `internal/memory/testdata`),
 never real session logs — so `make check` is the whole bar, and it
-must be green before a change is done. `make check` is also what CI
-runs. Running the TUI itself needs an interactive terminal, and local
+must be green before a change is done. Install tmux 3.2 or newer for it:
+without tmux, the tests that open windows are skipped. `make check` is
+also what CI runs. Running the TUI itself needs an interactive terminal, and local
 agent logs to be interesting; the tests need neither.
 
 ## Map of the repo

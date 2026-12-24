@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -68,7 +69,10 @@ func (m *appModel) onLaunchTick() tea.Cmd {
 }
 
 func (m *appModel) onTerminalBack(msg terminalBackMsg) tea.Cmd {
-	if msg.err != nil {
+	switch {
+	case errors.Is(msg.err, launch.ErrInterrupted):
+		m.notice = msg.err.Error()
+	case msg.err != nil:
 		m.notice = oneLine(msg.failed + ": " + sentence(msg.err))
 	}
 	if m.tmux == nil {

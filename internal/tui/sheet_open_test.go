@@ -147,6 +147,9 @@ func TestSheetSaysWhereItOpens(t *testing.T) {
 			if len(f.checked) != 1 || f.checked[0].prepared.SessionID != m.sheet.SessionID || f.checked[0].width != 120 || f.checked[0].height != 40 {
 				t.Errorf("checked %+v", f.checked)
 			}
+			if tc.check.reason != "" && (press(m, "enter") != nil || press(m, "o") != nil) {
+				t.Error("a key opens what the sheet says cannot be opened")
+			}
 		})
 	}
 }
@@ -282,6 +285,34 @@ func TestDestinationThatMovedAsksAgain(t *testing.T) {
 	}
 }
 
+// Only a destination that moved is about tmux's sessions.
+func TestOtherChangesSayWhatChanged(t *testing.T) {
+	for _, tc := range []struct {
+		changed openCheck
+		want    string
+	}{
+		{openIn(3, 1, "harbor"), "This conversation is already open"},
+		{openCheck{reason: "codex was not found on your PATH."}, "codex was not found on your PATH."},
+	} {
+		for _, key := range []string{"enter", "o"} {
+			m, f := openerModel(t, inHarbor)
+			deliver(t, m, press(m, "r"))
+			f.result = openResult{changed: &tc.changed}
+			deliver(t, m, press(m, key))
+			wantText(t, m, tc.want, "!tmux sessions have changed", "!press Enter again")
+		}
+	}
+}
+
+func TestSessionNamesAreSanitized(t *testing.T) {
+	m, _ := openerModel(t, openCheck{tmux: true, dest: tmux.Destination{SessionID: "$3", Name: "har\x1b[31mbor"}})
+	deliver(t, m, press(m, "r"))
+	wantText(t, m, `Enter Open in tmux session "harbor"`)
+	if strings.Contains(m.View().Content, "\x1b[31mbor") {
+		t.Error("a session name is not sanitized")
+	}
+}
+
 func TestOpeningErrorsStayOnTheSheet(t *testing.T) {
 	m, f := openerModel(t, inHarbor)
 	deliver(t, m, press(m, "r"))
@@ -346,6 +377,20 @@ func TestOpenAnywayIsForOneLaunch(t *testing.T) {
 	}
 }
 
+// The supervisor looks again only if nothing was said about "anyway".
+func TestAnywayNeedsTheWarning(t *testing.T) {
+	m, f := openerModel(t, inHarbor)
+	check := press(m, "r")
+	press(m, "a")
+	deliver(t, m, check)
+	press(m, "a")
+	f.result = openResult{notice: "Opened."}
+	deliver(t, m, press(m, "enter"))
+	if len(f.opened) != 1 || f.opened[0].anyway {
+		t.Errorf("opened %+v, want an ordinary launch", f.opened)
+	}
+}
+
 func TestForkInstead(t *testing.T) {
 	m, f := openerModel(t, openIn(3, 1, "harbor"))
 	deliver(t, m, press(m, "r"))
@@ -405,6 +450,24 @@ func TestSheetClosesWhenItsSessionIsGone(t *testing.T) {
 	}
 	if next := deliver(t, m, cmd); next != nil || len(f.opened) != 0 {
 		t.Error("a session that is gone was opened")
+	}
+}
+
+// Its agent may be running by then, so the result must still arrive.
+func TestOpeningEndsEvenIfTheSessionIsGone(t *testing.T) {
+	m, f := openerModel(t, inHarbor)
+	deliver(t, m, press(m, "r"))
+	f.result = openResult{run: ran{}, launch: "/launches/1.launch"}
+	opening := press(m, "enter")
+	gone, rest := m.opening.source, m.sessions[:0:0]
+	for _, s := range m.sessions {
+		if s.SourcePath != gone {
+			rest = append(rest, s)
+		}
+	}
+	m.Update(scanDoneMsg{sessions: rest})
+	if next := deliver(t, m, opening); next == nil || len(m.returning.launches) != 1 || m.overlay != overlayNone {
+		t.Errorf("the agent was not shown: overlay %v, watching %+v, notice %q", m.overlay, m.returning.launches, m.notice)
 	}
 }
 

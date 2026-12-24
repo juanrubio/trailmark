@@ -53,9 +53,10 @@ func (w tmuxWindow) text() string {
 // tmuxScreen lists what runs in tmux. It is read when it opens, on R
 // and on return, never by polling.
 type tmuxScreen struct {
-	seq        int // of the listing or window whose result is awaited
+	seq        int // of the listing that is awaited
 	loading    bool
-	showing    bool // a window is about to take the terminal
+	showSeq    int  // of the window that is awaited
+	showing    bool // it is about to take the terminal
 	err        string
 	windows    []tmuxWindow
 	sel        int // among the visible ones
@@ -291,14 +292,14 @@ func (m *appModel) showWindow() tea.Cmd {
 		return nil
 	}
 	m.tmuxSeq++
-	st.seq, st.showing = m.tmuxSeq, true
-	ctx, op, seq := m.ctx, m.deps.opener, st.seq
+	st.showSeq, st.showing = m.tmuxSeq, true
+	ctx, op, seq := m.ctx, m.deps.opener, st.showSeq
 	return func() tea.Msg { return tmuxShownMsg{seq: seq, result: op.show(ctx, w.target)} }
 }
 
 func (m *appModel) onTmuxShown(msg tmuxShownMsg) tea.Cmd {
 	st := m.tmux
-	if st == nil || msg.seq != st.seq {
+	if st == nil || msg.seq != st.showSeq {
 		return nil
 	}
 	st.showing = false

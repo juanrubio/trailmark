@@ -204,6 +204,7 @@ The supervisor runs in its own window, in a session chosen like this:
 | User detaches or switches away, inside tmux | tmux's own behaviour; the agent and Trailmark keep running |
 | The client no longer shows the agent's pane | The user has moved on: leave the client where it is |
 | Window killed, tmux server gone, or Trailmark closed | tmux's own behaviour |
+| The supervisor is killed, in Trailmark's own terminal | The agent is hung up, as if its window had closed; Trailmark takes the terminal back and says that the agent was interrupted |
 
 tmux does not bring the user back by itself: when a window closes it
 shows another one, and when the last closes it leaves tmux. The
