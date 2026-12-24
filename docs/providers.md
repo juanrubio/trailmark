@@ -274,7 +274,7 @@ session list stays purpose/project-first.
 | Models and reasoning efforts | Distinct `turn_context.model` and effort values | Distinct assistant `message.model` and recorded effort values | Distinct `PLANNER_RESPONSE.model`; reasoning effort unavailable when not separately recorded |
 | Git context | `session_meta.git` branch, commit hash, repository URL | Recorded `gitBranch`; no inferred commit or remote | Unavailable (not recorded in transcripts) |
 | Token usage | Latest cumulative `event_msg.token_count.info.total_token_usage` or `token_usage_record.thread_token_usage` | Usage aggregated across unique assistant response identities; repeated snapshots replace/merge fields rather than adding another response | Aggregated across unique `PLANNER_RESPONSE.step_index` values (`input_tokens` + `cache_read_tokens`, `output_tokens`); repeated snapshots replace rather than sum |
-| Latest-turn outcome | Recorded task start, completion, interruption, or error; supplied `duration_ms` | Assistant stop reasons and explicit error/duration records when available; tool-use stops are not completed turns | `PLANNER_RESPONSE` text completion without tool calls, tool/user handoffs without completion, or recorded `ERROR` / `ERROR_MESSAGE`; duration unavailable |
+| Latest-turn outcome | Recorded task start, completion, interruption, or error; supplied `duration_ms` | Assistant stop reasons and explicit error/duration records when available; tool-use stops are not completed turns; local commands and other injected user text leave the outcome unchanged | `PLANNER_RESPONSE` text completion without tool calls, tool/user handoffs without completion, or recorded `ERROR` / `ERROR_MESSAGE`; duration unavailable |
 | Recorded work | Deduplicated completed item events: successful file-change paths, command count, failure count and latest command/exit status | Unavailable when equivalent structured evidence is absent | Unavailable (tool outputs lack structured call-correlation IDs) |
 
 Codex custom-tool calls use `input`, whereas function calls use `arguments`.
@@ -306,5 +306,5 @@ unknown if an observed command lacks a usable outcome. Recorded work is not
 an exhaustive repository diff or proof that those files still exist.
 
 Metadata lives in the derived SQLite cache through an additive migration.
-A newer parser version (currently 4) forces unchanged native logs to be
+A newer parser version (currently 5) forces unchanged native logs to be
 reindexed at the next scan; no source files are rewritten and no manual cache deletion is required.

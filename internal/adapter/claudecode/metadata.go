@@ -3,7 +3,9 @@ package claudecode
 import (
 	"encoding/json"
 	"math"
+	"slices"
 
+	"github.com/juanrubio/trailmark/internal/adapter"
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
@@ -52,7 +54,7 @@ func (r *metadataReader) read(s *model.Session, line []byte, rec record) {
 	if rec.IsMeta {
 		return
 	}
-	if rec.Type == "user" && !rec.IsMeta {
+	if rec.Type == "user" && startsTurn(message["content"]) {
 		s.Metadata.Outcome = model.TurnOutcome{Status: "unfinished"}
 	}
 	if rec.Type == "assistant" {
@@ -106,6 +108,24 @@ func (r *metadataReader) read(s *model.Session, line []byte, rec record) {
 	if rec.Type == "system" && metadataString(p["subtype"]) == "api_error" {
 		s.Metadata.Outcome = model.TurnOutcome{Status: "error"}
 	}
+}
+
+// startsTurn reports whether a user record's content asks for a
+// reply. Local commands and their output are recorded as user text
+// too, and leave the last turn's outcome as it was.
+func startsTurn(content json.RawMessage) bool {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return adapter.Substantive(text)
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(content, &blocks) != nil {
+		return true
+	}
+	// Tool results and attachments count whatever their text.
+	return slices.ContainsFunc(blocks, func(b contentBlock) bool {
+		return b.Type != "text" || adapter.Substantive(b.Text)
+	})
 }
 func (r *metadataReader) finish(s *model.Session) {
 	if r.unidentifiedUsage {
