@@ -352,7 +352,7 @@ when no report arrives. No-color mode leaves background painting disabled.
 
 | Situation | What the TUI shows and offers |
 | --- | --- |
-| Empty index, no saved indexing scope | Ask which files to index: modified in the last 7 days, last 30 days (recommended), or All history. State that large archives can take hours; Enter saves and starts, Esc skips, and `q` opens quit confirmation. Do not start parsing before confirmation. |
+| Empty index, no saved indexing scope | Ask which files to index: modified in the last 7 days, last 30 days (recommended), or All history. State that large archives can take hours; Enter saves and starts, Esc skips, and `q` opens quit confirmation. Do not start parsing before confirmation. After a skip, a rescan, `R` or an added root on the still empty index asks again first; the added root is saved either way. |
 | Initial scan with no cached sessions | A dedicated screen with an animated activity indicator, running file counts, elapsed time, and the current source. Discovery has no known total, so show activity rather than a percentage. Esc stops the scan and opens sessions already saved; `q` opens the usual quit confirmation. Keep these controls responsive during indexing. |
 | Initial scan stopped or failed | Leave the progress screen, explain the outcome, and show any committed sessions. With no sessions, retain access to source settings and Rescan now. The next launch checks sources again, reusing unchanged indexed files. |
 | Launch with cached sessions | Open the session list immediately and refresh in the background, preserving selection and explicit application of new ordering. |

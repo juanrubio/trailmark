@@ -78,6 +78,8 @@ func (m *appModel) onIndexingScopeKey(s string, startup bool) (tea.Model, tea.Cm
 		if startup {
 			m.chooseIndexingScope = false
 			m.initialIndexing = true
+			// scanCmd reports as the startup scan, whatever ran before.
+			m.initialScanID, m.initialCanceling = 0, false
 			m.initialStarted = m.now()
 			m.scopeError = ""
 			if m.scanCmd != nil {

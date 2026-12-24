@@ -15,13 +15,6 @@ func (m *appModel) refresh() tea.Cmd {
 		m.refreshRequested = true
 		return nil
 	}
-	// An empty index with no saved scope must not parse unasked.
-	if store, ok := m.deps.settings.(indexingScopeStore); ok && len(m.sessions) == 0 {
-		if _, set := store.IndexingDays(); !set {
-			m.chooseIndexingScope = true
-			return nil
-		}
-	}
 	cmd := m.rescanCmd(false)
 	m.refreshRequested = cmd != nil
 	return cmd
