@@ -57,10 +57,23 @@ replaced.
 
 ## What a scan removes
 
-A scan removes a session from the index only when it can tell that the
-log is gone: its folder was listed and the file was not in it. A folder
-or link that cannot be read is reported, the rest of its root is still
-indexed, and the sessions under it are kept.
+A scan removes a session from the index only when:
+
+- its folder was listed and the log was not in it;
+- nothing in the configuration reaches it any more, for example after
+  its root is removed or default roots are disabled; or
+- an exclusion covers its log path or recorded working directory. This
+  also applies to sessions under a root or folder that is currently
+  unavailable.
+
+A root, folder, or link that cannot be read is reported, and the
+sessions under it are kept. That includes a configured root whose
+symlink target is missing, and a default root that was scanned before
+and has disappeared; the latter stays listed in **Sources and
+settings** until it returns or default roots are disabled. A default
+folder that never existed is not reported. A root that comes from
+`CODEX_HOME` or `CLAUDE_CONFIG_DIR` is dropped, with its sessions, when
+Trailmark starts without that variable.
 
 ## Provider homes in prepared commands
 

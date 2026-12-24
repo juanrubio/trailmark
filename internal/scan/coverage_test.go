@@ -146,3 +146,117 @@ func TestFolderDeletedDuringScanDoesNotStopIt(t *testing.T) {
 	f.scan()
 	f.indexed("next scan", "root/c/z.jsonl", "root/c/new.jsonl")
 }
+
+func (f *fixture) move(from, to string) {
+	f.t.Helper()
+	if err := os.Rename(f.path(from), f.path(to)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) link(target, name string) {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(f.path(name)), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Symlink(f.path(target), f.path(name)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) status(rel string) string {
+	f.t.Helper()
+	statuses, err := f.sc.RootStatuses(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return statuses[f.path(rel)].State
+}
+
+func TestMissingSymlinkedRootKeepsItsSessions(t *testing.T) {
+	f := newFixture(t, nil)
+	f.write("disk/logs/x.jsonl", "/work/p")
+	f.link("disk/logs", "root")
+	f.sc.Config.Roots = []config.Root{f.root("root")}
+	f.scan()
+
+	f.move("disk", "unplugged")
+	stats := f.scan()
+	f.indexed("target gone", "disk/logs/x.jsonl")
+	if !slices.Equal(stats.FailedRoots, []string{f.path("root")}) || f.status("disk/logs") != "unavailable" {
+		t.Errorf("FailedRoots = %v status = %q, want the root reported", stats.FailedRoots, f.status("disk/logs"))
+	}
+
+	f.sc.Config.Roots = nil
+	f.scan()
+	f.indexed("root removed while missing")
+}
+
+func TestMissingDefaultRootKeepsItsSessions(t *testing.T) {
+	f := newFixture(t, nil)
+	t.Setenv("HOME", f.path("home"))
+	t.Setenv("TRAILMARK_CONFIG_DIR", f.path("cfg"))
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	f.write("home/.claude/projects/p/x.jsonl", "/work/p")
+	load := func() {
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.sc.Config = cfg
+	}
+	load()
+	f.scan()
+
+	f.move("home/.claude", "home/away")
+	load() // a fresh start no longer detects the folder
+	stats := f.scan()
+	stats = f.scan() // and keeps reporting it
+	f.indexed("default root gone", "home/.claude/projects/p/x.jsonl")
+	root := f.path("home/.claude/projects")
+	// The Codex and Antigravity folders never existed, so are not named.
+	if !slices.Equal(stats.FailedRoots, []string{root}) || f.status("home/.claude/projects") != "unavailable" {
+		t.Errorf("FailedRoots = %v status = %q, want only the Claude root", stats.FailedRoots, f.status("home/.claude/projects"))
+	}
+	roots, err := f.sc.Roots(context.Background(), f.sc.Config)
+	if err != nil || len(roots) != 1 || roots[0].Path != root {
+		t.Errorf("Roots = %+v, %v; want the missing default listed", roots, err)
+	}
+
+	f.sc.Config.DisableDefaultRoots = true
+	f.scan()
+	f.indexed("defaults disabled")
+}
+
+func TestExclusionsReachSessionsThatCannotBeVisited(t *testing.T) {
+	f := newFixture(t, nil)
+	f.sc.Config.Roots = []config.Root{f.root("gone"), f.root("locked")}
+	f.write("gone/by-path/a.jsonl", "/work/keep")
+	f.write("gone/by-cwd/b.jsonl", "/work/private/app")
+	f.write("gone/kept/c.jsonl", "/work/keep")
+	f.write("locked/sub/d.jsonl", "/work/private")
+	f.write("locked/sub/e.jsonl", "/work/keep")
+	f.scan()
+
+	f.move("gone", "moved")
+	f.lock("locked/sub")
+	f.sc.Config.Exclusions = []string{f.path("gone/by-path"), "/work/private"}
+	stats := f.scan()
+	f.indexed("excluded while unavailable", "gone/kept/c.jsonl", "locked/sub/e.jsonl")
+	if stats.Excluded != 3 {
+		t.Errorf("Excluded = %d, want 3", stats.Excluded)
+	}
+}
+
+func TestExclusionRemovesAChangedLogThatCannotBeRead(t *testing.T) {
+	f := newFixture(t, nil)
+	f.sc.Config.Roots = []config.Root{f.root("root")}
+	f.write("root/x.jsonl", "/work/private")
+	f.scan()
+	f.write("root/x.jsonl", "/work/private/changed")
+	f.lock("root/x.jsonl")
+	f.sc.Config.Exclusions = []string{"/work/private"}
+	f.scan()
+	f.indexed("unreadable and excluded")
+}
