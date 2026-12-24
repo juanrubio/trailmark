@@ -309,8 +309,8 @@ func readFile(path string, maxBytes int64) (text, status, detail string) {
 		status = "truncated"
 		detail = fmt.Sprintf("file exceeds %d bytes; showing first %d bytes", maxBytes, maxBytes)
 	}
-	for !utf8.FullRune(data) && len(data) > 0 && status == "truncated" {
-		data = data[:len(data)-1]
+	if status == "truncated" {
+		data = trimCutRune(data)
 	}
 	if !utf8.Valid(data) {
 		data = []byte(strings.ToValidUTF8(string(data), "�"))
@@ -320,6 +320,20 @@ func readFile(path string, maxBytes int64) (text, status, detail string) {
 		detail += "non-UTF-8 content replaced"
 	}
 	return string(data), status, detail
+}
+
+// trimCutRune drops a character left incomplete at the end of data.
+// Bytes that are invalid anyway are kept, so that they are reported.
+func trimCutRune(data []byte) []byte {
+	for i := len(data) - 1; i >= 0 && i >= len(data)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(data[i]) {
+			if !utf8.FullRune(data[i:]) {
+				return data[:i]
+			}
+			break
+		}
+	}
+	return data
 }
 
 // withinRoot reports whether canonical target stays inside root.
