@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,7 +37,8 @@ type searchState struct {
 	savedHarness model.Provider
 	savedSel     int
 	savedFilter  string
-	savedManual  bool // whether the time window had been chosen
+	savedSource  string // the selected session, which may move
+	savedManual  bool   // whether the time window had been chosen
 	ranScope     searchScope
 	note         string // why the last key did nothing
 	// peeking means the overview of a matched session is shown over
@@ -44,6 +46,9 @@ type searchState struct {
 	peeking    bool
 	peekFocus  focusPane
 	peekedOpen bool
+	peekWide   bool
+	// expanded before the overview's session was revealed
+	peekExpanded map[string]bool
 }
 
 // searchScope is what the selectors can change about a search.
@@ -117,6 +122,9 @@ func (m *appModel) openSearch() {
 		savedFilter:  m.filterText,
 		savedManual:  m.manualWindow,
 	}
+	if c, ok := m.selected(); ok {
+		m.search.savedSource = c.row.SourcePath
+	}
 }
 
 // closeSearch leaves search mode and restores the home scope that
@@ -132,6 +140,12 @@ func (m *appModel) closeSearch() {
 	m.harness = m.search.savedHarness
 	m.sel = m.search.savedSel
 	m.manualWindow = m.search.savedManual
+	for i, c := range m.cards() {
+		if c.row.SourcePath == m.search.savedSource {
+			m.sel = i
+			break
+		}
+	}
 	m.search = nil
 	m.clampSelection()
 	m.refreshDetail()
@@ -405,6 +419,7 @@ func (m *appModel) helpLines(lines []string) []string {
 func (m *appModel) openPeek(g searchGroup) {
 	st := m.search
 	m.filterText = ""
+	expanded := maps.Clone(m.expanded)
 	m.invalidateCards()
 	if !m.selectSession(g.row.SourcePath) {
 		m.filterText = st.savedFilter
@@ -412,6 +427,7 @@ func (m *appModel) openPeek(g searchGroup) {
 		return
 	}
 	st.peeking, st.peekFocus, st.peekedOpen = true, m.focus, m.overviewOpen
+	st.peekWide, st.peekExpanded = m.isWide(), expanded
 	m.focus, m.overviewOpen, m.overviewScroll = focusOverview, true, 0
 	m.notice = "Matched in " + g.field + ": " + purposeOrUnavailable(g.row)
 }
@@ -426,6 +442,11 @@ func (m *appModel) closePeek() {
 	st := m.search
 	st.peeking = false
 	m.focus, m.overviewOpen = st.peekFocus, st.peekedOpen
+	// A resize meanwhile applies to what was open underneath too.
+	if st.peekWide != m.isWide() && (m.focus == focusOverview || m.overviewOpen) {
+		m.focus, m.overviewOpen = focusOverview, !m.isWide()
+	}
+	m.expanded = st.peekExpanded
 	m.filterText = st.savedFilter
 	m.invalidateCards()
 	m.overviewFind = overviewFindState{}
