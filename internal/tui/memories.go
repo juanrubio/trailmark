@@ -487,6 +487,9 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		st.afterScopeChange()
 	case "p":
+		if st.catalog == nil {
+			break // no projects are known yet; keep the carried one
+		}
 		options := append([]string{""}, memory.Projects(st.catalog)...)
 		options = append(options, "unknown")
 		idx := 0
