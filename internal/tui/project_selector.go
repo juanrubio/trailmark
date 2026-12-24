@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -262,16 +261,6 @@ func matchesTerms(terms []string, name string, paths ...string) bool {
 		}
 	}
 	return true
-}
-
-// oneLine makes log-derived text safe to place inside a single row.
-func oneLine(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, sanitizeText(s))
 }
 
 // selectFirstMatch skips rows shown only to place a match below them.

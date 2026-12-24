@@ -67,8 +67,9 @@ agent logs to be interesting; the tests need neither.
   index (see [docs/configuration.md](docs/configuration.md)).
 - **Everything stays on-device.** No network features. Source text is
   stripped of terminal control and escape sequences before rendering
-  (`sanitizeText` in `internal/tui/transcript.go`); keep new rendering
-  paths behind the same sanitization.
+  (`sanitizeText` in `internal/tui/sanitize.go`, or `oneLine` there
+  for single-line fields); keep new rendering paths behind the same
+  sanitization.
 - **Fixtures are always synthetic.** Real session logs and memory
   files are personal data — never commit real ones, and never point
   tests or tapes at them. Demo data is fictional, generated in an
