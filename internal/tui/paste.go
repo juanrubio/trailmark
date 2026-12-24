@@ -43,6 +43,11 @@ func (m *appModel) insertText(text string) {
 		}
 	case m.memoriesOpen():
 		m.mem.insertText(text)
+	case m.tmux != nil:
+		if m.tmux.filtering {
+			m.tmux.filter += text
+			m.tmux.sel = 0
+		}
 	case m.initialIndexing:
 	case m.transcript != nil:
 		if m.transcript.searching {

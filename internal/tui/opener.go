@@ -20,6 +20,9 @@ type opener interface {
 	open(ctx context.Context, r openRequest, shown openCheck, where openWhere) openResult
 	// show goes to a window that is open already.
 	show(ctx context.Context, at tmux.Window) openResult
+	// windows lists every pane on the tmux server, and the agents in
+	// them. stores says where conversations are kept.
+	windows(ctx context.Context, stores []launch.Conversation) ([]tmuxPane, error)
 	// state says whether a launch is still running.
 	state(path string) launch.State
 }

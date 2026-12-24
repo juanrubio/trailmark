@@ -29,6 +29,14 @@ type fakeOpener struct {
 	went    []tmux.Window
 	states  map[string]launch.State
 	asked   int
+	panes   []tmuxPane
+	listErr error
+	stores  [][]launch.Conversation
+}
+
+func (f *fakeOpener) windows(_ context.Context, stores []launch.Conversation) ([]tmuxPane, error) {
+	f.stores = append(f.stores, stores)
+	return f.panes, f.listErr
 }
 
 func (f *fakeOpener) check(_ context.Context, r openRequest) openCheck {

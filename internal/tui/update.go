@@ -96,6 +96,11 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.onOpened(msg)
 	case terminalBackMsg:
 		return m, m.onTerminalBack(msg)
+	case tmuxListedMsg:
+		m.onTmuxListed(msg)
+		return m, nil
+	case tmuxShownMsg:
+		return m, m.onTmuxShown(msg)
 	case launchTickMsg:
 		return m, m.onLaunchTick()
 	case launchStatesMsg:
@@ -271,6 +276,9 @@ func (m *appModel) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.memoriesOpen() {
 		return m.onMemoriesKey(msg)
 	}
+	if m.tmux != nil {
+		return m.onTmuxKey(msg)
+	}
 	if m.initialIndexing {
 		switch s {
 		case "m":
@@ -377,6 +385,8 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 		m.openSearch()
 	case "m":
 		return m, m.openMemories()
+	case "x":
+		return m, m.openTmuxScreen()
 	}
 	return m, nil
 }
@@ -474,6 +484,8 @@ func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 	case "c":
 		m.openCopyMenu()
 		return m, nil
+	case "x":
+		return m, m.openTmuxScreen()
 	case "esc", "q":
 		m.overviewOpen = false
 		m.focus = focusList

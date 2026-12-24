@@ -2,6 +2,7 @@ package launch
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -320,6 +321,58 @@ func TestSupervisorSeesAgentsOpenedElsewhere(t *testing.T) {
 	} {
 		if out, err := run(edit); err != nil || !strings.Contains(out, "started") {
 			t.Errorf("%s: %v, %s", name, err, out)
+		}
+	}
+}
+
+func TestAgents(t *testing.T) {
+	m := newMachine(t)
+	claude, codex, agy := m.conversation(model.ProviderClaudeCode, "c-1"), m.conversation(model.ProviderCodex, "x-1"), m.conversation(model.ProviderAgy, "a-1")
+	m.process(100, 90, "5000", "claude", "/work", "claude")
+	m.claude("100.json", 100, "c-1", "5000")
+	m.process(110, 1, "1", "node", "/work", "node", "/usr/bin/codex")
+	m.process(120, 1, "1", "codex", "/work", "codex", "app-server")
+	lock := m.write(filepath.Join(m.base, "agy/presence/a-1.lock"), "")
+	m.write(filepath.Join(m.base, "agy/presence/a-2.lock"), "") // nobody holds it
+	m.write(filepath.Join(m.base, "agy/presence/a-1.json"), "")
+	var st unix.Stat_t
+	if err := unix.Stat(lock, &st); err != nil {
+		t.Fatal(err)
+	}
+	m.write(filepath.Join(m.proc, "locks"), fmt.Sprintf("1: FLOCK  ADVISORY  WRITE 130 %02x:%02x:%d 0 EOF\n", unix.Major(uint64(st.Dev)), unix.Minor(uint64(st.Dev)), st.Ino))
+
+	launched := func(pid int, c Conversation, action continuation.Action, agent int) Running {
+		return Running{Record: Record{Action: action, Provider: c.Provider, Store: c.Store, SessionID: c.SessionID, PID: pid, AgentPID: agent}}
+	}
+	running := []Running{
+		launched(90, m.conversation(model.ProviderClaudeCode, "c-0"), continuation.Resume, 100), // it has moved on to c-1
+		launched(200, codex, continuation.Resume, 201),
+		launched(210, m.conversation(model.ProviderCodex, "x-2"), continuation.Fork, 211),
+	}
+	twice := claude
+	twice.Store = filepath.Join(m.base, "claude/projects/-other") // the same home
+	got := map[int]string{}
+	agents := Agents([]Conversation{claude, twice, codex, agy}, running, m.proc)
+	for _, a := range agents {
+		if _, again := got[a.PID]; again {
+			t.Errorf("process %d is listed twice", a.PID)
+		}
+		got[a.PID] = string(a.Provider) + " " + a.SessionID
+	}
+	want := map[int]string{100: "claude-code c-1", 110: "codex ", 130: "agy a-1", 200: "codex x-1", 210: "codex "}
+	if !maps.Equal(got, want) {
+		t.Errorf("agents = %v, want %v", got, want)
+	}
+	for _, a := range agents {
+		for _, c := range []Conversation{claude, codex, agy} {
+			if has := a.Has(c); has != (a.PID == map[model.Provider]int{model.ProviderClaudeCode: 100, model.ProviderCodex: 200, model.ProviderAgy: 130}[c.Provider]) {
+				t.Errorf("%+v has %+v: %v", a, c, has)
+			}
+		}
+		copied := claude
+		copied.Store = filepath.Join(m.base, "copy/projects/-work")
+		if a.Has(copied) || a.Has(m.conversation(a.Provider, "")) {
+			t.Errorf("%+v has a conversation of another home, or none", a)
 		}
 	}
 }

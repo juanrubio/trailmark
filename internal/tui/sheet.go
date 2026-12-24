@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -69,13 +70,18 @@ func (m *appModel) openSheet(action continuation.Action) tea.Cmd {
 		m.opening.phase, m.opening.check.reason = openReady, prepared.OpenReason
 		return nil
 	}
-	m.opening.phase = openChecking
 	w, h := m.terminalSize()
 	m.opening.request = openRequest{prepared: prepared, store: c.row.Store, width: w, height: h}
 	if action == continuation.Resume {
 		fork := m.prepare(c.row, continuation.Fork)
 		m.opening.fork = fork.Available
 	}
+	return m.checkOpening()
+}
+
+func (m *appModel) checkOpening() tea.Cmd {
+	m.opening.phase = openChecking
+	m.opening.seq++
 	ctx, op, seq, request := m.ctx, m.deps.opener, m.opening.seq, m.opening.request
 	return func() tea.Msg { return openCheckedMsg{seq: seq, check: op.check(ctx, request)} }
 }
@@ -153,6 +159,9 @@ func (m *appModel) onOpened(msg openedMsg) tea.Cmd {
 		m.opening.check = *r.changed
 		m.opening.notice = "The tmux sessions have changed. Look again, and press Enter again."
 		return nil
+	case errors.Is(r.err, errWindowGone):
+		m.opening.notice = "That window has closed."
+		return m.checkOpening()
 	case r.err != nil:
 		m.opening.notice = "Nothing was opened: " + r.err.Error()
 		return nil
@@ -161,11 +170,7 @@ func (m *appModel) onOpened(msg openedMsg) tea.Cmd {
 	m.notice = oneLine(r.notice)
 	m.returning.opened = m.notice
 	watch := m.watchLaunch(r.launch)
-	if r.run == nil {
-		return watch
-	}
-	// The terminal is taken first; ticks wait until it is back.
-	return tea.Batch(tea.Exec(r.run, func(err error) tea.Msg { return terminalBackMsg{err: err, failed: r.failed} }), watch)
+	return tea.Batch(m.runInTerminal(r), watch)
 }
 
 func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {

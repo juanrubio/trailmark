@@ -71,7 +71,13 @@ func (m *appModel) onTerminalBack(msg terminalBackMsg) tea.Cmd {
 	if msg.err != nil {
 		m.notice = oneLine(msg.failed + ": " + sentence(msg.err))
 	}
-	return m.askLaunches(true)
+	if m.tmux == nil {
+		return m.askLaunches(true)
+	}
+	if msg.err != nil {
+		m.tmux.notice, m.notice = m.notice, ""
+	}
+	return tea.Batch(m.askLaunches(true), m.listWindows())
 }
 
 func (m *appModel) askLaunches(back bool) tea.Cmd {
@@ -129,7 +135,7 @@ func (m *appModel) keepWindow() func() {
 // finishReturn applies the scan made on returning, unless the user has
 // opened something over the list; then it waits as New activity.
 func (m *appModel) finishReturn() {
-	if !m.hasPending || m.overlay != overlayNone || m.search != nil || m.transcript != nil || m.mem != nil || m.settings != nil {
+	if !m.hasPending || m.overlay != overlayNone || m.search != nil || m.transcript != nil || m.memoriesOpen() || m.tmux != nil || m.settings != nil {
 		return
 	}
 	before := m.notice
