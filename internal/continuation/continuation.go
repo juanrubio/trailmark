@@ -107,6 +107,11 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 		p.Reason = "The native session ID is unavailable in the source log, so this session cannot be targeted."
 		return p
 	}
+	// Quoting does not help here: the agent would read it as an option.
+	if action != Clean && strings.HasPrefix(sessionID, "-") {
+		p.Reason = "The native session ID starts with \"-\", so the agent would read it as an option. No command is prepared."
+		return p
+	}
 	// Single-pass replacement: a crafted ID containing "{cwd}" must
 	// stay literal, never be re-substituted with the directory.
 	cmd := strings.NewReplacer("{id}", ShellQuote(sessionID), "{cwd}", ShellQuote(cwd)).Replace(template)
@@ -231,11 +236,13 @@ func RestrictSubagent(p Prepared, parentID string) Prepared {
 }
 
 // ShellQuote quotes one argument for a POSIX shell command line.
+// Quoting does not stop the program from reading a value that starts
+// with "-" as an option; Prepare refuses such session IDs.
 func ShellQuote(s string) string {
 	if s == "" {
 		return "''"
 	}
-	safe := !strings.HasPrefix(s, "-") // a leading dash must never read as a flag
+	safe := !strings.HasPrefix(s, "-") // never bare, so it stands out when read
 	for _, r := range s {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
 			strings.ContainsRune("_@%+=:,./-", r)) {

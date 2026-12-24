@@ -137,6 +137,10 @@ to U+2069), Resume, Fork, and Clean session are unavailable and the
 sheet says which value is affected. The value is not stripped or
 escaped, because that would target another directory or session.
 
+A session ID that starts with `-` makes Resume and Fork unavailable:
+quoting it for the shell would not stop the agent reading it as an
+option. Clean session does not use the ID and is unaffected.
+
 ## Injected user text
 
 The tools record some of their own text as user messages. It stays in
