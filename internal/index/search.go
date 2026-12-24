@@ -7,10 +7,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/juanrubio/trailmark/internal/model"
+	"github.com/juanrubio/trailmark/internal/termtext"
 )
 
 func modelProvider(s string) model.Provider           { return model.Provider(s) }
@@ -77,61 +76,6 @@ func (ix *Index) TranscriptAround(ctx context.Context, sourcePath string, seq, b
 	return msgs, offset, total, nil
 }
 
-// BuildMatch converts a user query into an FTS5 MATCH expression.
-// Unquoted words become ANDed literal terms; double-quoted spans
-// become phrases. A term whose last token has two or more characters
-// also matches longer words that start with it; one that splits into
-// several tokens, such as a path, stays a phrase whose last token does
-// so. Every term is quoted so user input cannot alter FTS syntax, and
-// control characters are dropped, as SQLite stops reading at NUL.
-func BuildMatch(query string) string {
-	var terms []string
-	var cur strings.Builder
-	inQuote := false
-	flush := func() {
-		if cur.Len() > 0 {
-			term := `"` + strings.ReplaceAll(cur.String(), `"`, `""`) + `"`
-			if !inQuote && opensPrefix(cur.String()) {
-				term += "*"
-			}
-			terms = append(terms, term)
-			cur.Reset()
-		}
-	}
-	for _, r := range query {
-		switch {
-		case r == '"':
-			flush()
-			inQuote = !inQuote
-		case !inQuote && (r == ' ' || r == '\t'):
-			flush()
-		case !unicode.IsControl(r):
-			cur.WriteRune(r)
-		}
-	}
-	flush()
-	return strings.Join(terms, " ")
-}
-
-// opensPrefix reports whether term is long enough, after the
-// punctuation the tokenizer drops, to match longer words too.
-func opensPrefix(term string) bool {
-	tokens := strings.FieldsFunc(term, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
-	})
-	if len(tokens) == 0 {
-		return utf8.RuneCountInString(term) >= 2
-	}
-	length := 0
-	for _, r := range tokens[len(tokens)-1] {
-		// The tokenizer removes these accents.
-		if r < 0x0300 || r > 0x036f {
-			length++
-		}
-	}
-	return length >= 2
-}
-
 // MatchStart and MatchEnd surround matched text in snippets and
 // marked messages. They are noncharacters, so log text does not
 // carry them.
@@ -142,14 +86,14 @@ const (
 
 // MarkMatches returns, for the messages of one session between two
 // seq numbers that match the query, their text with every match
-// marked. SQLite does the marking, so highlighting agrees with the
-// search. clean turns stored text into the text on display, which is
-// what gets marked. Only those messages are tokenized again, in a
-// throwaway table: highlighting against the whole index costs
+// marked. SQLite marks the terms it searched, so highlighting agrees
+// with the search. clean turns stored text into the text on display,
+// which is what gets marked. Only those messages are tokenized again,
+// in a throwaway table: highlighting against the whole index costs
 // seconds for a short prefix.
 func (ix *Index) MarkMatches(ctx context.Context, sourcePath, query string, from, to int, clean func(string) string) (map[int]string, error) {
-	match := BuildMatch(query)
-	if match == "" {
+	q := parseQuery(query)
+	if q.empty() {
 		return nil, nil
 	}
 	messages, err := ix.messageTexts(ctx, sourcePath, from, to)
@@ -159,7 +103,7 @@ func (ix *Index) MarkMatches(ctx context.Context, sourcePath, query string, from
 	for seq, text := range messages {
 		messages[seq] = clean(text)
 	}
-	out, err := markTexts(ctx, match, messages)
+	out, err := markTexts(ctx, q, messages)
 	if err != nil {
 		return nil, fmt.Errorf("mark matches: %w", err)
 	}
@@ -189,9 +133,32 @@ func scanTexts(rows *sql.Rows) (map[int]string, error) {
 	return out, rows.Err()
 }
 
-// markTexts marks the matches in texts keyed by seq, using a private
-// in-memory table with the tokenizer of the search table.
-func markTexts(ctx context.Context, match string, texts map[int]string) (map[int]string, error) {
+// markTexts returns the texts, keyed by seq, that match the query,
+// with their matches marked.
+func markTexts(ctx context.Context, q searchQuery, texts map[int]string) (map[int]string, error) {
+	out := map[int]string{}
+	for seq, text := range texts {
+		if holdsTerms(text, q.literals) {
+			out[seq] = text
+		}
+	}
+	if q.match != "" && len(out) > 0 {
+		var err error
+		if out, err = markIndexed(ctx, q.match, out); err != nil {
+			return nil, err
+		}
+	}
+	if len(q.literals) > 0 {
+		for seq, text := range out {
+			out[seq] = addMarks(text, q.literals)
+		}
+	}
+	return out, nil
+}
+
+// markIndexed is markTexts for the terms the search table answers. It
+// uses a private in-memory table with the same tokenizer.
+func markIndexed(ctx context.Context, match string, texts map[int]string) (map[int]string, error) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, err
@@ -222,20 +189,27 @@ func markTexts(ctx context.Context, match string, texts map[int]string) (map[int
 // SearchInSession returns the seq numbers of messages in one session
 // matching the query, in transcript order.
 func (ix *Index) SearchInSession(ctx context.Context, sourcePath, query string) ([]int, error) {
-	match := BuildMatch(query)
-	if match == "" {
+	q := parseQuery(query)
+	if q.empty() {
 		return nil, nil
 	}
-	// Filtering on the search table's source_path would read the
-	// text of every match in the index, so narrow by rowid and take
-	// the rest from messages. MATERIALIZED runs the match once; a
-	// lookup per message would rebuild a prefix term each time.
-	const ids = ` FROM messages WHERE source_path = ?)`
-	rows, err := ix.reader.QueryContext(ctx, `WITH hits AS MATERIALIZED (
-			SELECT rowid AS id FROM messages_fts WHERE messages_fts MATCH ?
-			AND rowid BETWEEN (SELECT min(id)`+ids+` AND (SELECT max(id)`+ids+`)
-		SELECT m.seq FROM hits JOIN messages m ON m.id = hits.id
-		WHERE m.source_path = ? ORDER BY m.seq ASC`, match, sourcePath, sourcePath, sourcePath)
+	holds, literals := q.condition("m.text")
+	statement := `SELECT m.seq FROM messages m WHERE m.source_path = ?` + holds + ` ORDER BY m.seq ASC`
+	args := append([]any{sourcePath}, literals...)
+	if q.match != "" {
+		// Filtering on the search table's source_path would read the
+		// text of every match in the index, so narrow by rowid and take
+		// the rest from messages. MATERIALIZED runs the match once; a
+		// lookup per message would rebuild a prefix term each time.
+		const ids = ` FROM messages WHERE source_path = ?)`
+		statement = `WITH hits AS MATERIALIZED (
+				SELECT rowid AS id FROM messages_fts WHERE messages_fts MATCH ?
+				AND rowid BETWEEN (SELECT min(id)` + ids + ` AND (SELECT max(id)` + ids + `)
+			SELECT m.seq FROM hits JOIN messages m ON m.id = hits.id
+			WHERE m.source_path = ?` + holds + ` ORDER BY m.seq ASC`
+		args = append([]any{q.match, sourcePath, sourcePath}, args...)
+	}
+	rows, err := ix.reader.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search in session: %w", err)
 	}
@@ -294,11 +268,12 @@ func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []
 // returned. Ranking buckets bm25 scores so near-equal relevance
 // counts as comparable: conversation groups then beat tool-only
 // groups, exact rank orders within a bucket, and recency breaks
-// final ties. Cancelling ctx stops the search.
+// final ties. A query without an indexed term has no relevance score,
+// so those two order all of it. Cancelling ctx stops the search.
 func (ix *Index) SearchContentRanked(ctx context.Context, query string, paths []string, limit int) (ContentResult, error) {
 	var none ContentResult
-	match := BuildMatch(query)
-	if match == "" || len(paths) == 0 {
+	q := parseQuery(query)
+	if q.empty() || len(paths) == 0 {
 		return none, nil
 	}
 	// One read transaction: a scan saving between the two queries
@@ -312,7 +287,7 @@ func (ix *Index) SearchContentRanked(ctx context.Context, query string, paths []
 	var found []*foundGroup
 	for start := 0; start < len(paths); start += maxSearchPaths {
 		chunk := paths[start:min(start+maxSearchPaths, len(paths))]
-		groups, err := matchGroups(ctx, tx, match, chunk)
+		groups, err := matchGroups(ctx, tx, q, chunk)
 		if err != nil {
 			return none, err
 		}
@@ -340,7 +315,12 @@ func (ix *Index) SearchContentRanked(ctx context.Context, query string, paths []
 		}
 		found = found[:limit]
 	}
-	if err := addSnippets(ctx, tx, match, found); err != nil {
+	if len(q.literals) > 0 {
+		err = addCutSnippets(ctx, tx, q, found)
+	} else {
+		err = addSnippets(ctx, tx, q.match, found)
+	}
+	if err != nil {
 		return none, err
 	}
 	out := make([]ContentGroup, 0, len(found))
@@ -352,17 +332,24 @@ func (ix *Index) SearchContentRanked(ctx context.Context, query string, paths []
 
 // matchGroups returns, per matching session in path order, its match
 // counts and three best hits without snippets.
-func matchGroups(ctx context.Context, tx *sql.Tx, match string, paths []string) ([]*foundGroup, error) {
-	args := make([]any, 0, len(paths)+1)
-	args = append(args, match)
+func matchGroups(ctx context.Context, tx *sql.Tx, q searchQuery, paths []string) ([]*foundGroup, error) {
+	// tool puts a session's conversation first where no score orders
+	// its matches.
+	from := `SELECT id, source_path, seq, kind, 0.0 AS score, kind <> 'message' AS tool FROM messages WHERE `
+	var args []any
+	if q.match != "" {
+		from = `SELECT rowid AS id, source_path, seq, kind, bm25(messages_fts) AS score, 0 AS tool FROM messages_fts WHERE messages_fts MATCH ? AND `
+		args = append(args, q.match)
+	}
 	for _, p := range paths {
 		args = append(args, p)
 	}
+	holds, literals := q.condition("text")
+	args = append(args, literals...)
 	rows, err := tx.QueryContext(ctx, `WITH found AS MATERIALIZED (
-			SELECT rowid AS id, source_path, seq, kind, bm25(messages_fts) AS score FROM messages_fts
-			WHERE messages_fts MATCH ? AND source_path IN (`+placeholders(len(paths))+`)
+			`+from+`source_path IN (`+placeholders(len(paths))+`)`+holds+`
 		), ranked AS (
-			SELECT *, row_number() OVER (PARTITION BY source_path ORDER BY score, id) AS place,
+			SELECT *, row_number() OVER (PARTITION BY source_path ORDER BY score, tool, id) AS place,
 				count(*) OVER (PARTITION BY source_path) AS total,
 				sum(kind = 'message') OVER (PARTITION BY source_path) AS conversation
 			FROM found
@@ -442,6 +429,42 @@ func scanSnippets(ctx context.Context, tx *sql.Tx, args []any, target map[int64]
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("fetch snippets: %w", err)
+	}
+	return nil
+}
+
+// addCutSnippets is addSnippets for a query with literal terms, which
+// FTS5 cannot show: it cuts the snippets from the marked messages, as
+// they are displayed.
+func addCutSnippets(ctx context.Context, tx *sql.Tx, q searchQuery, groups []*foundGroup) error {
+	for _, g := range groups {
+		var ids []any
+		for _, h := range g.hits {
+			ids = append(ids, h.id)
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT seq, text FROM messages WHERE id IN (`+placeholders(len(ids))+`)`, ids...)
+		if err != nil {
+			return fmt.Errorf("fetch matching messages: %w", err)
+		}
+		texts, err := scanTexts(rows)
+		if err != nil {
+			return err
+		}
+		for seq, text := range texts {
+			texts[seq] = termtext.Sanitize(text)
+		}
+		marked, err := markTexts(ctx, q, texts)
+		if err != nil {
+			return fmt.Errorf("mark snippets: %w", err)
+		}
+		for i := range g.group.Hits {
+			hit := &g.group.Hits[i]
+			text, ok := marked[hit.Seq]
+			if !ok { // an indexed term matched only what is not displayed
+				text = addMarks(texts[hit.Seq], q.literals)
+			}
+			hit.Snippet = cutSnippet(text, q.literals[0])
+		}
 	}
 	return nil
 }

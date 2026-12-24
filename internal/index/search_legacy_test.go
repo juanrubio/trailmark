@@ -17,7 +17,7 @@ import (
 // comparable: conversation groups then beat tool-only groups, exact
 // rank orders within a bucket, and recency breaks final ties.
 func (ix *Index) legacySearch(ctx context.Context, query string, paths []string, limit int) ([]ContentGroup, error) {
-	match := BuildMatch(query)
+	match := parseQuery(query).match
 	if match == "" || len(paths) == 0 {
 		return nil, nil
 	}

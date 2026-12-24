@@ -44,8 +44,9 @@ agent logs to be interesting; the tests need neither.
   memory stores.
 - `internal/continuation/` — prepares native resume/fork/clean-session
   commands for copying; it never launches an agent.
-- `internal/config/`, `internal/clipboard/`, `internal/bench/` —
-  user config and data locations, clipboard copying, and the
+- `internal/config/`, `internal/clipboard/`, `internal/termtext/`,
+  `internal/bench/` — user config and data locations, clipboard
+  copying, removal of terminal codes from log text, and the
   synthetic-corpus benchmark generator.
 - [PRD.md](PRD.md) — product requirements, including the visual
   acceptance criteria. [MRD.md](MRD.md) is the market rationale;

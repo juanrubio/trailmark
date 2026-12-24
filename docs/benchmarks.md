@@ -68,6 +68,27 @@ For 200 messages of this transcript, which average 47 KB (9.4 MB in
 all), that took 0.7 to 1.4 s, and up to 4 s for short prefixes. It is
 proportionally faster for messages of ordinary size.
 
+### Terms looked up in the text itself
+
+A term without letters or digits, or in a script that puts no spaces
+between words, is not in the index; the search reads the messages in
+scope instead. Measured on a newly generated corpus of the same size,
+all 1,000 sessions, up to 50 groups, three runs per query, median, load
+average 4. The second column repeats the queries after adding symbols,
+Japanese text and terminal color codes to most messages.
+
+| Query | No message matches | 3,242 matches |
+| --- | --- | --- |
+| `->` | 173 ms | 524 ms |
+| `検索` | 161 ms | 541 ms |
+| `検索api`, with Latin letters | 234 ms | 602 ms |
+
+For comparison, `retry` alone, which the index answers, took 465 and
+431 ms on the same two corpora (863 matches), and `retry ->`, with both
+kinds of term, 719 ms where 606 messages matched. The time grows with
+the amount of text in scope. Searching inside the large transcript this
+way takes 100 to 300 ms.
+
 ## What users should expect
 
 Indexing and search costs depend on transcript sizes and message

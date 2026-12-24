@@ -9,6 +9,7 @@ import (
 
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
+	"github.com/juanrubio/trailmark/internal/termtext"
 )
 
 func TestSanitizeText(t *testing.T) {
@@ -55,7 +56,7 @@ func FuzzSanitizeText(f *testing.F) {
 			t.Fatalf("sanitizeText(%q) has %d newlines, want %d", in, got, want)
 		}
 		for _, r := range out {
-			if r != '\n' && r != '\t' && (unicode.IsControl(r) || isBidiControl(r)) {
+			if r != '\n' && r != '\t' && (unicode.IsControl(r) || termtext.IsBidiControl(r)) {
 				t.Fatalf("sanitizeText(%q) kept %U", in, r)
 			}
 		}
