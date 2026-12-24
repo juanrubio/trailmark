@@ -87,7 +87,11 @@ func (m *appModel) keepsCards(fresh []index.SessionRow) (listCache, bool) {
 	if ok && m.search != nil {
 		home := *m
 		home.windowDays, home.project, home.harness = m.search.savedWindow, m.search.savedProject, m.search.savedHarness
-		home.cache = listCache{}
+		home.filterText, home.cache = m.search.savedFilter, listCache{}
+		home.manualWindow = m.search.savedManual
+		if m.search.peeking {
+			home.expanded = m.search.peekExpanded
+		}
 		_, ok = same(home)
 	}
 	return list, ok
