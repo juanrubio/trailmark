@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -87,6 +88,9 @@ func Open(path string, opts ...Option) (*Index, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data dir %s: %w", dir, err)
 	}
+	if err := restrictFiles(path); err != nil {
+		return nil, err
+	}
 	dsnURL := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
 	dsnURL.RawQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsnURL.String())
@@ -99,10 +103,6 @@ func Open(path string, opts ...Option) (*Index, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil && !os.IsNotExist(err) {
-		db.Close()
-		return nil, fmt.Errorf("restrict index permissions %s: %w", path, err)
-	}
 	dsnURL.RawQuery += "&_pragma=query_only(1)"
 	if ix.reader, err = sql.Open("sqlite", dsnURL.String()); err != nil {
 		db.Close()
@@ -110,6 +110,38 @@ func Open(path string, opts ...Option) (*Index, error) {
 	}
 	ix.reader.SetMaxOpenConns(4)
 	return ix, nil
+}
+
+// restrictFiles makes the database and its sidecars user-only before
+// SQLite opens them: a missing database is created so, SQLite gives
+// -wal and -shm the database's mode, and files that earlier versions
+// left wider are corrected. An existing database is not opened here,
+// as closing a file drops the locks SQLite holds on it.
+func restrictFiles(path string) error {
+	// SQLite follows a link, and names the sidecars after its target.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	} else if link, err := os.Readlink(path); err == nil {
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(path), link)
+		}
+		path = link // the target does not exist yet
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	switch {
+	case err == nil:
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("create index %s: %w", path, err)
+		}
+	case !errors.Is(err, fs.ErrExist):
+		return fmt.Errorf("create index %s: %w", path, err)
+	}
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(name, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("restrict index permissions %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // Path returns the opened database file path.
