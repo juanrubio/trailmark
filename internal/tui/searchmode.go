@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -23,8 +22,7 @@ type searchState struct {
 	groups  []searchGroup
 	cursor  int // index into entries()
 	status  string
-	// "First 50 of 80 sessions" when the limit cut some.
-	limited string
+	cut     []string // source paths of matching sessions the limit left out
 	// A search runs as a command. gen identifies the latest one, so
 	// results of replaced or cancelled searches are dropped.
 	running bool
@@ -39,8 +37,13 @@ type searchState struct {
 	savedFilter  string
 	savedSource  string // the selected session, which may move
 	savedManual  bool   // whether the time window had been chosen
-	ranScope     searchScope
-	note         string // why the last key did nothing
+	// The reader's place in the overview of the selected session, which
+	// showing another one here would reset.
+	savedScroll   int
+	savedFind     overviewFindState
+	savedExpanded bool // recorded work
+	ranScope      searchScope
+	note          string // why the last key did nothing
 	// peeking means the overview of a matched session is shown over
 	// the results, with these to put back when it closes.
 	peeking    bool
@@ -121,6 +124,10 @@ func (m *appModel) openSearch() {
 		savedSel:     m.sel,
 		savedFilter:  m.filterText,
 		savedManual:  m.manualWindow,
+
+		savedScroll:   m.overviewScroll,
+		savedFind:     m.overviewFind,
+		savedExpanded: m.workExpanded,
 	}
 	if c, ok := m.selected(); ok {
 		m.search.savedSource = c.row.SourcePath
@@ -143,6 +150,7 @@ func (m *appModel) closeSearch() {
 	for i, c := range m.cards() {
 		if c.row.SourcePath == m.search.savedSource {
 			m.sel = i
+			m.overviewScroll, m.overviewFind, m.workExpanded = m.search.savedScroll, m.search.savedFind, m.search.savedExpanded
 			break
 		}
 	}
@@ -233,7 +241,7 @@ func (m *appModel) runContentSearch() tea.Cmd {
 	st.ran = true
 	st.cursor = 0
 	st.groups = nil
-	st.status, st.limited = "", ""
+	st.status, st.cut = "", nil
 	st.ranScope = m.searchScope()
 	query := strings.TrimSpace(st.query)
 	content := m.deps.content
@@ -287,10 +295,7 @@ func (m *appModel) applySearch(msg searchDoneMsg) {
 	for _, path := range msg.result.Cut {
 		cut[path] = true
 	}
-	if len(cut) > 0 {
-		shown := len(msg.result.Groups)
-		st.limited = "First " + itoa(shown) + " of " + itoa(shown+len(cut)) + " sessions"
-	}
+	st.cut = msg.result.Cut
 	terms := queryTerms(query)
 	containsAll := func(text string) bool {
 		lower := strings.ToLower(text)
@@ -493,7 +498,15 @@ func (m *appModel) viewSearch(w, h int) string {
 	st := m.search
 	header := m.searchTitle(st, w) + "\n" +
 		m.styles().muted.Render(truncate(m.windowLabel()+" · "+m.projectLabel()+" · "+m.harnessLabel(), w)) + "\n" +
-		"Query: " + truncate(oneLine(st.query)+searchCursor(st), max(1, w-7)) + "\n" + m.rule(w)
+		"Query: " + truncate(oneLine(st.query)+searchCursor(st), max(1, w-7)) + "\n"
+	// Why something happened goes above the results, clear of the
+	// footer's line limit.
+	if st.note != "" {
+		for _, line := range wrap(st.note, w) {
+			header += m.styles().path.Render(line) + "\n"
+		}
+	}
+	header += m.rule(w)
 	footer := m.rule(w) + "\n" + m.footerLines(strings.Split(m.searchFooter(st), "\n"), w)
 	bodyH := h - lipgloss.Height(header) - lipgloss.Height(footer)
 	if bodyH < 1 {
@@ -576,16 +589,18 @@ func aroundMatch(snippet string, width int) string {
 }
 
 // searchTitle names the view and, when results were left out, how
-// many; a narrow view keeps the count rather than the name.
+// many of the matching sessions are listed; a narrow view keeps the
+// count rather than the name.
 func (m *appModel) searchTitle(st *searchState, w int) string {
 	title := m.styles().heading.Render("Search session content")
-	if st.limited == "" {
+	if len(st.cut) == 0 {
 		return title
 	}
-	if both := title + m.styles().path.Render(" · "+st.limited); lipgloss.Width(both) <= w {
+	count := "Showing " + itoa(len(st.groups)) + " of " + itoa(len(st.groups)+len(st.cut)) + " sessions"
+	if both := title + m.styles().path.Render(" · "+count); lipgloss.Width(both) <= w {
 		return both
 	}
-	return m.styles().path.Render(truncate(st.limited, w))
+	return m.styles().path.Render(truncate(count, w))
 }
 
 func searchCursor(st *searchState) string {
@@ -608,8 +623,8 @@ func (m *appModel) searchFooter(st *searchState) string {
 	}
 	w, _, _, _ := m.viewport()
 	lines := m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "w", "When", "h", "Harness", "c", "Copy", "a", "All time", "P", "All projects", "H", "All harnesses", "?", "Help", "Esc", "Back")
-	if note := cmp.Or(st.note, st.status); note != "" {
-		lines = append([]string{m.styles().path.Render(note)}, lines...)
+	if st.status != "" {
+		lines = append([]string{m.styles().path.Render(st.status)}, lines...)
 	}
 	return strings.Join(lines, "\n")
 }
