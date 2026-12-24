@@ -195,7 +195,7 @@ Selected-context copying is available as a separate supporting action. It includ
 
 ## 6. Navigation and keyboard contract
 
-Show only relevant keys in each view, with full help available through `?`. A footer may use two lines at 80 columns. Text inputs own printable keys while focused, so typing `q`, `r`, or `n` cannot quit or trigger actions. Pasting inserts into the focused input as a single line: leading and trailing line breaks are dropped, other line breaks and tabs become spaces and control characters are removed. A paste with no focused input is ignored.
+Show only relevant keys in each view, with full help available through `?`. Key hints wrap onto as many lines as the width needs, breaking only between hints; from 80 columns every hint of a view is visible. In smaller terminals the footer limit drops middle lines and keeps the last, and `?` lists every key. Text inputs own printable keys while focused, so typing `q`, `r`, or `n` cannot quit or trigger actions. Pasting inserts into the focused input as a single line: leading and trailing line breaks are dropped, other line breaks and tabs become spaces and control characters are removed. A paste with no focused input is ignored.
 
 | Key | Recent list / overview | Transcript / content-search results |
 | --- | --- | --- |

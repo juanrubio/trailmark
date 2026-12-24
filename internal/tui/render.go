@@ -162,17 +162,10 @@ func (m *appModel) renderFooter(w int) string {
 		if find := m.overviewFindFooter(); find != "" {
 			lines = append(lines, m.styles().path.Render(find))
 		}
-		lines = append(lines, m.shortcutHints("  ", "↑↓/jk", "Scroll", "PgUp/PgDown", "Page", "/", "Find", "[ ]", "Matches", "e", "Work", "Esc", "Back", "?", "Help"))
+		lines = append(lines, m.hintLines(w, "↑↓/jk", "Scroll", "PgUp/PgDown", "Page", "/", "Find", "[ ]", "Matches", "e", "Work", "Esc", "Back", "?", "Help")...)
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	if w >= 110 {
-		hints := m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "?", "Help", "q", "Quit")
-		lines = append(lines, truncate(hints, w))
-	} else {
-		lines = append(lines,
-			truncate(m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness"), w),
-			truncate(m.shortcutHints("  ", "/", "Filter", "t", "Transcript", "m", "Memories", "?", "Help", "q", "Quit"), w))
-	}
+	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "?", "Help", "q", "Quit")...)
 	if m.windowDays != 0 && len(m.visibleSessions()) == 0 && m.filterElsewhere() == 0 {
 		lines = append(lines, m.styles().path.Render("Show all time: ")+m.shortcutHints("", "w", "then All time"))
 	}
