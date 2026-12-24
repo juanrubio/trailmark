@@ -37,7 +37,7 @@ func (Adapter) Capability() model.Capability {
 		ForkTemplate:   "codex fork {id}",
 		ForkSupported:  true,
 		CleanTemplate:  "codex",
-		Notes:          "Run in the recorded cwd. Templates verified against local codex --help on 2026-10-15; never executed by Trailmark.",
+		Notes:          "Run in the recorded cwd. Templates verified against local codex --help on 2026-10-15.",
 	}
 }
 

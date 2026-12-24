@@ -61,8 +61,8 @@ type Session struct {
 }
 
 // Capability records the validated native continuation contract for a
-// provider. Templates use {id} and {cwd} placeholders and are only
-// prepared or copied by Trailmark; they are never executed by the MVP.
+// provider. Templates use {id} and {cwd} placeholders. Trailmark fills
+// them in to show, copy or open the command.
 type Capability struct {
 	Provider       Provider
 	ResumeTemplate string

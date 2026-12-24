@@ -1,14 +1,14 @@
 # Trailmark
 
-A local, keyboard-first TUI for remembering recent coding-agent work, browsing what your agents saved to memory, and deciding how to continue.
+A local, keyboard-first TUI for remembering recent coding-agent work, browsing what your agents saved to memory, and opening it again.
 
-See what you worked on over the last few days, recognize each session's purpose and project path, and decide whether to resume it, fork it, or start a clean session in that area. Works with Claude Code, Codex, and Antigravity (`agy`). Press `m` to browse the memories Claude Code and Codex have saved — read-only, searchable, and clearly a separate mode from the session list.
+See what you worked on over the last few days, recognize each session's purpose and project path, and resume it, fork it, or start a clean session in that area, in tmux or in the same terminal. Works with Claude Code, Codex, and Antigravity (`agy`). Press `m` to browse the memories Claude Code and Codex have saved — read-only, searchable, and clearly a separate mode from the session list.
 
-![Trailmark in action: browsing recent coding sessions, searching all of them and opening a match, finding a project by typing, preparing a resume command, and reading saved memories](docs/media/showcase.gif)
+![Trailmark in action: browsing recent coding sessions, searching all of them and opening a match, finding a project by typing, choosing where to resume a session, and reading saved memories](docs/media/showcase.gif)
 
 *Recorded from the application using fictional sessions and memories. [Recreate the demo](tapes/README.md).*
 
-**Status:** the MVP is complete (Phases 1–5) — recent-work overview, continuation preparation and copying, transcript reading, content search, and sources/settings with the full derived-data lifecycle — plus Antigravity sessions and read-only browsing and search of Claude Code and Codex memory stores. Performance measurements are in [docs/benchmarks.md](docs/benchmarks.md) and scripted validation in [docs/validation.md](docs/validation.md). The project name has not been cleared.
+**Status:** the MVP is complete (Phases 1–5) — recent-work overview, continuing sessions, transcript reading, content search, and sources/settings with the full derived-data lifecycle — plus Antigravity sessions and read-only browsing and search of Claude Code and Codex memory stores. Performance measurements are in [docs/benchmarks.md](docs/benchmarks.md) and scripted validation in [docs/validation.md](docs/validation.md). The project name has not been cleared.
 
 ## Install
 
@@ -22,7 +22,7 @@ Close every open Trailmark window before starting a new version. The first start
 
 - **Remember recent work:** scan a seven-day overview across projects and agents without having to enter a search query.
 - **Find a project:** press `p` and type part of its name or path. A repository's directories and worktrees are grouped under it.
-- **Choose how to continue:** compare a session's purpose, directory, and latest context before choosing resume, fork, or a clean session.
+- **Choose how to continue:** compare a session's purpose, directory, and latest context before choosing resume, fork, or a clean session. `Enter` then opens it in a tmux session named after the project, `o` in this terminal, and `c` copies the command.
 - **Inspect when needed:** press `t` to read a transcript, or `s` to search the text of every session in scope and open a result at its match.
 - **Browse saved memories:** press `m` to open the read-only Memories view for Claude Code and Codex memory stores, with filters, full-text search, rendered/raw Markdown, and explicit `R` refresh.
 
@@ -35,7 +35,8 @@ Close every open Trailmark window before starting a new version. The first start
 | `/` | Filter the list; in an overview or transcript, find text in it |
 | `s` | Search the text of all sessions in scope |
 | `t` | Read the transcript; `[` and `]` move between matches |
-| `r`, `f`, `n` | Prepare a resume, fork, or clean-session command |
+| `r`, `f`, `n` | Resume, fork, or start a clean session: open it or copy the command |
+| `x` | See what runs in tmux, and attach to it |
 | `c` | Copy a directory, message, or other context |
 | `m` | Switch between sessions and memories |
 | `R`, `,` | Refresh; sources and settings |
@@ -61,7 +62,11 @@ Close every open Trailmark window before starting a new version. The first start
 
 **Continuing work**
 
-- Resume, fork, and clean-session choices state their history behavior and exact target directory. Trailmark prepares and copies validated native commands where supported; it does not launch agents.
+- Resume, fork, and clean-session choices state their history behavior, exact target directory and full command. Nothing starts until you confirm it there.
+- With tmux 3.2 or newer, a conversation opens in a new window of the project's tmux session, which is created if needed. A session of the same name for another folder is left alone: the next free name is used. Without tmux, or with `o`, it opens in Trailmark's own terminal. Either way you are back in Trailmark, in the same place, when you leave the agent.
+- If the conversation is already open, Trailmark says so, and offers to go to its tmux window or to fork it. This covers what Trailmark opened, and on Linux also Claude Code and Antigravity conversations opened elsewhere. For Codex it can only tell that it runs in the same folder. See [the limits](docs/configuration.md#opening-conversations).
+- `x` lists the tmux sessions, their windows, and the conversations open in them. `Enter` attaches.
+- Add your own options to every command of a harness with [`agent_options`](docs/configuration.md#configuration).
 - Copy selected context together with its source reference.
 
 **Memories**

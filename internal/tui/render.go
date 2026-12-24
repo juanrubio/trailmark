@@ -478,7 +478,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"J / K        Scroll transcript one rendered line down / up",
 		"PgUp/PgDown  Page transcript or overview",
 		"s            Search session content",
-		"r / f / n    Resume, fork, clean session",
+		"r / f / n    Resume, fork, clean session (open or copy)",
 		"c            Copy directory or session context",
 		"m / x        Memories / tmux sessions (from the list or overview)",
 		",            Sources and settings",

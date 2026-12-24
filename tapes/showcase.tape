@@ -51,8 +51,19 @@ Sleep 1s
 Enter
 Sleep 1500ms
 
-# Prepare a continuation command; never copy or execute it.
+# See where a session would open; never open or copy it.
 Type "r"
+Wait+Screen /new window/
+Sleep 3500ms
+Escape
+Sleep 700ms
+
+# See what runs in tmux: a private server with fictional windows.
+Type "x"
+Wait+Screen /3 sessions/
+Sleep 1s
+Type "j"
+Wait+Screen /Conversation/
 Sleep 3s
 Escape
 Sleep 700ms

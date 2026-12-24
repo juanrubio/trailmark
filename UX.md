@@ -99,7 +99,8 @@ The list takes about 45% of the inner content width and the overview takes the r
    infra  ~/repos/infra                    │
    Claude Code · Mon 09:15                 │ Continue with this work
                                           │ [r] Resume   [f] Fork   [n] Clean session
-                                          │ Opens command preparation; no agent is launched.
+                                          │ Opens a sheet first. Nothing starts until
+                                          │ you confirm there.
  ─────────────────────────────────────────────────────────────────────────────────────
  ↑↓/jk Select   Enter Overview   p Project   w When   / Filter   t Transcript   ? Help
 ```
@@ -180,16 +181,40 @@ Expose the three choices in the selected overview. Their semantics are stable ac
 | Fork | Create a separate native conversation from the selected history where supported. | Validated native fork support, session identity, and target cwd. |
 | Clean session | Start with no inherited conversation in the selected directory. Normal project instructions/configuration still apply. | Selected provider and original cwd; no transcript is attached automatically. |
 
-Choosing an action opens a compact preparation sheet, not a confirmation followed by another modal. The sheet shows:
+Choosing an action opens one compact sheet, not a confirmation followed by another modal. The sheet shows, in this order:
 
-- The selected action and a plain-language description of its history behavior.
-- Session purpose, provider, and exact target directory.
-- A validated native command, including cwd and provider-store context where needed.
-- **Copy command** and Back. If no clipboard helper succeeds, send the text to the terminal clipboard (OSC 52) and keep it on screen as selectable text. The message says it was sent and may need terminal support; it never says it was copied. Text over 74,994 bytes is not sent, and the message says why.
+- The selected action, session purpose and provider.
+- The complete validated native command, including cwd, provider-store context and the user's own options.
+- A plain-language description of its history behavior, and the exact target directory.
+- What **Enter** does, always visible: `Open in tmux session "harbor" (new window)`, `… (new session)`, or `Open in this terminal`. If the end of the command is not visible, a line above says so.
+- **o** Open in this terminal, **c** Copy command, and **Esc** Back.
 
-The first release prepares commands only. Labels must not suggest that an agent has been launched. Native execution and terminal handoff are a later design decision.
+```
+ Enter Open in tmux session "harbor" (new window)
+ o Open in this terminal  c Copy command  Esc Back
+```
 
-For unsupported forks, keep the choice visible but label it unavailable with the reason. Do not pretend a fresh session with pasted text is a native fork. For a missing directory, show the recorded path and disable command preparation; never silently use Trailmark's launch directory. The UI must not create directories or rewrite native sessions.
+Enter never copies, and nothing starts before a key on this sheet. Trailmark finds out in the background where the command would open, and shows **Checking where…** meanwhile. Enter or `o` pressed during that time opens once, when the check has ended. If the destination has changed when it is about to open, the sheet shows the new one and waits for another Enter. Errors stay on the sheet, and copying stays available.
+
+- With tmux, it opens in a new window of the session named after the project's folder, or creates that session. If another project has a session of that name, the next free name is used (`harbor-2`). The window is named after the harness, such as `claude`.
+- Without tmux, only **Open in this terminal** is offered, and tmux is not mentioned. A tmux that is too old is.
+- When Trailmark cannot open a command at all, for example because the harness is not on the PATH, the sheet gives the reason and offers only copying.
+
+If the conversation is already open, the sheet says where, in place of opening it:
+
+```
+ This conversation is already open in tmux session "harbor", window 1.
+ Enter Go to it
+ f Fork it instead  a Open anyway  c Copy command  Esc Back
+```
+
+Going to it is offered only when it is in tmux, and forking only when the harness supports it. **Open anyway** returns to the normal sheet, keeps the warning, and covers that one launch. Where the harness is running in the same folder and nothing says which conversation it has, the sheet only adds a note.
+
+When the agent ends, or the user detaches, Trailmark is back in the same place: selection, filters, time window and scroll are unchanged. It scans again and applies the result at once, unless something has been opened over the list; then it waits as **New activity**. If an agent fails, its message stays until Enter.
+
+If no clipboard helper succeeds when copying, send the text to the terminal clipboard (OSC 52) and keep it on screen as selectable text. The message says it was sent and may need terminal support; it never says it was copied. Text over 74,994 bytes is not sent, and the message says why.
+
+For unsupported forks, keep the choice visible but label it unavailable with the reason. Do not pretend a fresh session with pasted text is a native fork. For a missing directory, show the recorded path and disable opening and copying; never silently use Trailmark's launch directory. The UI must not create directories or rewrite native sessions.
 
 Selected-context copying is available as a separate supporting action. It includes provider, session identity, and passage provenance and shows what will be copied. Copied context and memory text has terminal control and escape sequences removed, keeping newlines and tabs, so the preview and the clipboard agree. A directory path is copied exactly; one containing control or bidirectional characters is not copied, and the menu says why. A clean-session action does not insert that content automatically.
 
@@ -212,7 +237,8 @@ Show only relevant keys in each view, with full help available through `?`. Key 
 | `s` | Enter explicit cross-session content search. | Edit the cross-session content query in results. |
 | `t` | Open the selected session's transcript. | Return path is Esc. |
 | `m` | Open Memories (read-only provider memory stores). | In Memories: back to sessions. |
-| `r` / `f` / `n` | Prepare resume / fork / clean session. | No continuation shortcuts while reading; return to overview. |
+| `x` | tmux sessions: what runs in each window, and attach. | Not available; return to the overview. |
+| `r` / `f` / `n` | Open the sheet for resume / fork / clean session. | No continuation shortcuts while reading; return to overview. |
 | `]` / `[` | Focused overview: next / previous local match. | Next / previous match. |
 | `c` | Copy menu: directory or available context. | Copy selected message/exchange with provenance. |
 | `e` | List: expand/collapse explicit child sessions. Focused overview: expand/collapse recorded work. | Transcript: expand/collapse tool activity. |
@@ -259,6 +285,12 @@ or next/previous-match jump must reveal its target without retaining an
 unrelated text-scroll offset. Both line scrolling and Page Up/Down load adjacent transcript pages in either direction, including previously evicted messages, so the loading boundary never becomes a scrolling endpoint.
 
 The home-screen `/` filter remains a lightweight way to narrow recognizable cards. Esc restores the previous text and selects the same session as before, even if a scan moved it; only a session that is gone falls back to its old position. It must not unexpectedly replace the day-grouped overview with relevance-ranked transcript results.
+
+### tmux sessions
+
+`x` lists every session on the tmux server Trailmark would use, with its windows, whoever opened them. A window is labelled by the agent that runs in it, or else by its command; `+1` says that another pane runs something else, and `(ended)` marks a pane whose program has ended. The details give its folder, the conversation if Trailmark knows it and has it in the index, when it was last active, and whether a terminal is attached. Below the wide layout they are under the list, or, in a small terminal, only the conversation, beside the label.
+
+Enter attaches to the selected window, or switches to it when Trailmark itself runs in tmux. Detaching returns to this screen. `/` filters by session, label, folder and conversation; the first Esc clears the filter and the next one goes back. The list is read when the screen opens, on `R`, and on return, never by polling. If the selected window has closed, the nearest one is selected and the screen says so. Without tmux or without sessions, it says that.
 
 ### Memories
 

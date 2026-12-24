@@ -2,12 +2,13 @@
 
 `showcase.tape` records the actual Trailmark TUI: recent-work navigation,
 a search across sessions opened at its match, finding a project by typing,
-resume-command preparation, and the Memories view. The green theme and terminal GIF format match the
+the sheet that says where a session would open, the tmux screen, and the
+Memories view. The green theme and terminal GIF format match the
 visual tour used in Boardwalk's README.
 
 ## Recreate
 
-Install Go (the version required by `go.mod`), Python 3,
+Install Go (the version required by `go.mod`), Python 3, tmux,
 [VHS](https://github.com/charmbracelet/vhs), `ttyd`, and `ffmpeg`, and make
 them available on PATH. The tape uses DejaVu Sans Mono. VHS also needs its
 supported Chromium browser setup. The initial recording used VHS 0.10.0.
@@ -33,14 +34,17 @@ counters, and test results are synthetic. Dates are relative to the
 recording time so the seven-day overview remains populated on future runs.
 No application-specific demo flag or alternate renderer is used.
 
-The tour prepares a resume command but does not copy or execute it. It does
+The tour shows the sheet for a resume but neither opens nor copies it. The
+tmux screen shows a private server, started by `seed-tmux.sh` in the
+temporary directory: its windows run a program that only waits, under
+fictional names. The recorder's own tmux server is never asked. The tour does
 not invoke an agent or access the recorder's real session index. VHS itself
 retains its normal environment for browser/cache access.
 
 ## Review before committing
 
 Open the generated GIF and inspect the overview, search results, transcript
-match, project selector, continuation sheet, and memory note. Check that text is legible,
+match, project selector, continuation sheet, tmux screen, and memory note. Check that text is legible,
 there is no clipping or shell-setup flash, the opening frame contains data,
 and the final overview gives the loop a natural return point. The recording
 uses 1440×900 pixels at 12 fps; keep the media small enough for the README.

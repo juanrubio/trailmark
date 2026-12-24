@@ -53,7 +53,7 @@ func attach(t *testing.T, script string, back func(a attached, terminal uint64) 
 	}
 	s := Store{Dir: filepath.Join(a.dir, "launches")}
 	path := scripted(t, s, a.dir, untilDone+script, func(r *Record) { r.Return = back(a, terminal) })
-	if a.agent, err = a.tm.Create(t.Context(), "agent", a.dir, 80, 24, []string{self(t), Argument, path}); err != nil {
+	if a.agent, err = a.tm.Create(t.Context(), "agent", "codex", a.dir, 80, 24, []string{self(t), Argument, path}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.tm.Switch(t.Context(), a.client.Name, a.agent.Target()); err != nil {

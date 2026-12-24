@@ -29,7 +29,8 @@ Session history is fragmented across agent-specific directories and formats. Aft
 
 ### Non-goals for MVP
 
-- Starting, resuming, forking, attaching to, steering, or terminating coding agents directly. The MVP helps choose a continuation mode and prepares/copies validated native commands; executing them is deferred.
+- Starting, resuming, forking, or attaching to coding agents directly. The MVP helps choose a continuation mode and prepares/copies validated native commands. Since then, Trailmark also [opens them](docs/tmux-design.md) when the user asks.
+- Steering or terminating coding agents, or watching what they do. This still holds.
 - Requiring sessions to be created through Trailmark or ACP.
 - Cloud sync, shared team history, telemetry, or a hosted account.
 - Writing to, migrating, or cleaning up native agent logs.
@@ -44,7 +45,7 @@ The user opens Trailmark after a break. The last seven days are visible across p
 
 ### Choose how to continue — primary
 
-The user decides whether the selected session's history remains useful. Resume continues the same native session; fork creates a separate native conversation from existing history where the provider supports it; clean starts with no inherited conversation in the chosen directory. A continuation sheet shows the exact target directory, history behavior, provider capability, and prepared command. The MVP copies or displays the command; it does not launch the provider.
+The user decides whether the selected session's history remains useful. Resume continues the same native session; fork creates a separate native conversation from existing history where the provider supports it; clean starts with no inherited conversation in the chosen directory. A continuation sheet shows the exact target directory, history behavior, provider capability, and prepared command. From there the user opens the conversation, in tmux or in the same terminal, or copies the command. (The MVP only displayed and copied it.)
 
 ### Inspect or search a transcript — secondary, included in MVP
 
@@ -130,7 +131,11 @@ Across these workflows, a malformed or unavailable source must not prevent brows
    - Session context, transcript messages, and memory entries are copied as sanitized text: terminal control and escape sequences are removed, newlines and tabs are kept, and the preview holds the same string that is copied. Directory paths and prepared commands are never rewritten; a directory path containing control or bidirectional characters is not copied, and the reason is shown.
    - Show what will be copied. If clipboard access is unavailable, provide selectable plain text with the same provenance and do not report a successful copy. Text may also be sent to the terminal's own clipboard (OSC 52), reported as sent rather than copied, since the terminal gives no reply.
    - Display/copy native continuation commands only when the adapter has a validated contract and enough source metadata. Include required cwd and provider-home context, quote arguments correctly, and explain unsupported or missing-directory cases. Do not substitute the directory from which Trailmark was launched when the recorded cwd is missing.
-   - Label the final action **Copy command**, not **Launch**. Never execute it in the MVP or imply that copying resumed, forked, or created a session. Direct native launch handoff can be designed separately after the overview is validated.
+   - Open the conversation only when the user confirms it on the sheet, which shows the full command and where it opens: a tmux session named after the project, or this terminal. Start the agent without a shell, from the same arguments as the command shown. Work without tmux, and need nothing but tmux itself to use it.
+   - Offer **Copy command** beside it, also while opening is impossible. Never imply that copying resumed, forked, or created a session.
+   - Before Resume, look for the conversation among those already open, and offer to go to it, fork it, or open it anyway. Where nothing is known, claim nothing.
+   - Afterwards return to the same place in Trailmark, and scan again.
+   - List what runs in tmux, and attach to it.
 
 7. **Memories (read-only)**
    - Discover Claude Code project memory directories (an index plus topic notes, with optional frontmatter) and Codex memory documents (consolidated memory split into heading sections, the overview, raw memories, rollout summaries, and extension notes; skills and extension instruction files are excluded). Unknown recognized Markdown falls back to whole-document browsing. Layouts are observed provider behavior, not a universal contract; see [docs/providers.md](docs/providers.md).
@@ -201,7 +206,7 @@ Internal session references must still disambiguate provider and source store. C
 ## 8. Privacy, safety, and reliability
 
 - Treat transcripts as sensitive: the MVP makes no network requests, including for telemetry, model calls, or automatic updates. Explicit user copying is the only context transfer described by the MVP; no automatic export or upload is permitted.
-- Keep the source logs read-only. Store only derived index/cache data in Trailmark's own application-data location.
+- Keep the source logs read-only. Store only derived index/cache data and launch files in Trailmark's own application-data location.
 - Treat full-text indexes and excerpts as sensitive copies of source content and use permissions restricted to the current user. Document the data location and clearing behavior.
 - Do not log transcript bodies or secrets to diagnostic output.
 - Handle missing directories, permission errors, malformed JSONL, partial final lines, and provider schema changes without hiding other valid sessions.
@@ -227,7 +232,7 @@ Internal session references must still disambiguate provider and source store. C
 - Search snippets identify their source field, highlight matches, and expose tool-output matches even when tools are collapsed. Ranking fixtures include repetitive tool output and relevant conversation matches.
 - Excerpts navigate to source messages, mark missing/truncated content, and distinguish agent claims from recorded results. Fixtures include changed goals, abrupt endings, setup-only logs, and unsupported completion claims.
 - Current-project scope groups verified worktrees while retaining their cwd; independent clones and unknown/non-Git paths remain distinguishable. Fixtures cover missing/moved directories, overlapping discovery roots, explicit child/fork references, and conflicting IDs across stores.
-- Resume/fork/clean-session sheets explain history behavior and show the exact target directory. Commands use validated provider contracts and source-store context. Unsupported forks and missing directories have explicit reasons; clean-session commands inherit no transcript and no agent is launched.
+- Resume/fork/clean-session sheets explain history behavior and show the exact target directory. Commands use validated provider contracts and source-store context. Unsupported forks and missing directories have explicit reasons; clean-session commands inherit no transcript. No agent starts before the user confirms it on the sheet, and none starts when a command is copied.
 - Copying a selected exchange includes its provenance. Clipboard failure is visible and offers selectable text.
 - Incremental rescans correctly notice new/changed logs, handle truncation/replacement, avoid duplicate cards, and leave source file content unchanged.
 - A malformed or actively written log does not prevent other sessions from appearing; coverage and freshness identify the affected source.
@@ -280,7 +285,7 @@ Initial targets below are provisional until the first implementation is measured
 
 ## 10. Settled scope and open decisions
 
-**Settled for the first release:** Linux; Claude Code and Codex; a seven-day recent-work TUI; purpose/project-first overview; resume/fork/clean-session decision support and validated command preparation; secondary transcript reading/search and explicit context copying; read-only native sources; no network requests. Native command execution and a separate CLI command suite are deferred. The repository uses the [MIT license](LICENSE).
+**Settled for the first release:** Linux; Claude Code and Codex; a seven-day recent-work TUI; purpose/project-first overview; resume/fork/clean-session decision support and validated command preparation; secondary transcript reading/search and explicit context copying; read-only native sources; no network requests. Native command execution was deferred, and followed after version 0.8.0 ([design](docs/tmux-design.md)). A separate CLI command suite is still deferred. The repository uses the [MIT license](LICENSE).
 
 Remaining decisions:
 

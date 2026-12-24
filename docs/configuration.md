@@ -139,6 +139,41 @@ that the command uses the settings, hooks, and MCP servers in that
 directory. Clean session needs no history, so it uses only the first
 two.
 
+## Opening conversations
+
+`Enter` on the sheet for Resume, Fork or Clean session opens it in tmux
+if tmux 3.2 or newer is on the PATH, and `o` opens it in Trailmark's own
+terminal. The agent is started without a shell, in the recorded folder,
+with the arguments the sheet shows. It gets Trailmark's own `HOME`,
+`CODEX_HOME` and `CLAUDE_CONFIG_DIR`, also when the tmux server was
+started with others. Relative entries in `PATH` are not used.
+
+- **In tmux**, it opens in a window of the session named after the
+  project's folder: the top of the Git checkout, or the folder itself.
+  A session belongs to a project by the folder it was started in, so two
+  projects of the same name get two sessions. The characters `.`, `:`,
+  `#`, `;` and `\` become `_` in names.
+- Trailmark uses the tmux server it runs in, or else the default one.
+- If Trailmark starts the server, a wrapper that configures tmux when it
+  starts the server itself will not have applied its look. Start your
+  wrapper first if you want that.
+- Several terminals on one tmux session show the same window. Opening a
+  conversation from one of them therefore moves the others too.
+
+**Is it already open?** Before Resume, Trailmark looks for the
+conversation among the agents that are running:
+
+- those it opened itself, on Linux and macOS, with and without tmux. Two
+  copies with different data directories do not see each other's;
+- on Linux, Claude Code and Antigravity conversations opened elsewhere,
+  from what those programs leave behind while they run. They do not
+  document it, so another version may leave nothing Trailmark knows;
+- for Codex opened elsewhere, only that it runs in the same folder.
+
+Fork and Clean session create conversations whose ID Trailmark does not
+learn. If you resume one later while it is still open, only the last two
+can tell. Trailmark never claims that a conversation is closed.
+
 ## Memory roots
 
 The Memories view (`m`) reads provider memory stores directly; they are
@@ -337,6 +372,18 @@ checkpoint), so **Database size** drops. It runs in the background:
 settings can be read and closed meanwhile, but not changed. If the
 data was removed but the file could not be compacted, for example
 because the disk is full, settings says so.
+
+### Launch files
+
+Opening a conversation writes a small file to `launches/` in the data
+directory, readable only by you (`0600`). It holds what to start: the
+harness, session ID, folder, arguments and the three variables above, but
+no text of the conversation. While the agent runs the file is locked, which is how
+Trailmark knows that the conversation is open. Files of agents that have
+ended are deleted after a day, the next time something is opened. Clear
+cache leaves them alone. Do not delete the data directory while an agent
+opened by Trailmark is running: the conversation would no longer count as
+open.
 
 ## Missing Claude Code sessions
 
