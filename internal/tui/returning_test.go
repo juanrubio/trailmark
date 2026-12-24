@@ -123,6 +123,33 @@ func TestReturningDoesNotUseAnOlderScan(t *testing.T) {
 	}
 }
 
+// Only the scan made on returning may change the list by itself.
+func TestAnotherScanStaysNewActivity(t *testing.T) {
+	m, f, _ := returningModel(t, launch.Ended)
+	older := pressR(m)
+	m.refreshRequested = false
+	openIt(t, m, f, ran{})
+	scan := comeBack(t, m, nil)[0]
+	m.Update(older())
+	if !m.hasPending || len(m.sessions) != len(fixtureSessions()) {
+		t.Errorf("the older scan changed the list: pending %v, %d sessions", m.hasPending, len(m.sessions))
+	}
+	m.Update(scan())
+	if m.hasPending || len(m.sessions) != len(withNewSession()) {
+		t.Errorf("the scan on returning did not: pending %v, %d sessions", m.hasPending, len(m.sessions))
+	}
+}
+
+func TestReturningAfterAnInterruption(t *testing.T) {
+	m, f, _ := returningModel(t, launch.Ended)
+	openIt(t, m, f, ran{})
+	scan := comeBack(t, m, launch.ErrInterrupted)[0]
+	m.Update(scan())
+	if m.notice != launch.ErrInterrupted.Error() {
+		t.Errorf("notice %q, want nothing about not opening", m.notice)
+	}
+}
+
 func TestReturningWaitsWhileSomethingIsOpen(t *testing.T) {
 	for _, open := range []string{"t", "s", "m", ",", "p", "/", "?", "n", "x"} {
 		m, f, _ := returningModel(t, launch.Ended)

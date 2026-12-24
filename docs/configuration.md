@@ -148,6 +148,12 @@ with the arguments the sheet shows. It gets Trailmark's own `HOME`,
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, also when the tmux server was
 started with others. Relative entries in `PATH` are not used.
 
+Every other variable of an agent in tmux comes from the tmux server, as
+for any window you open there. If the server was already running, a key
+or a proxy that is set only in the shell you started Trailmark from does
+not reach the agent. Use `o` for that, or give the variable to tmux with
+`tmux set-environment -g NAME value`.
+
 - **In tmux**, it opens in a window of the session named after the
   project's folder: the top of the Git checkout, or the folder itself.
   A session belongs to a project by the folder it was started in, so two

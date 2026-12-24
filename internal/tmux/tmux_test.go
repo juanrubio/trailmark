@@ -23,6 +23,23 @@ func client(t *testing.T, srv *tmuxtest.Server, more ...string) Tmux {
 	return tm
 }
 
+// A developer's own settings must not change what the tests see.
+func TestPrivateServersReadNoSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := os.Mkdir(filepath.Join(dir, "tmux"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tmux", "tmux.conf"), []byte("set -g @mine yes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := tmuxtest.New(t)
+	srv.Run("new-session", "-d", "sleep 60")
+	if got := srv.Run("show-options", "-gqv", "@mine"); got != "" {
+		t.Errorf("the developer's settings were read: %q", got)
+	}
+}
+
 func TestFindSaysWhatIsWrong(t *testing.T) {
 	fake := func(output string) string {
 		dir := t.TempDir()

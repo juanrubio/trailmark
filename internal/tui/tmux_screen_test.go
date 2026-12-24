@@ -157,6 +157,25 @@ func TestTmuxScreenEnter(t *testing.T) {
 	}
 }
 
+// Enter right after detaching is handled before the message that the
+// terminal is back, which lists the windows again.
+func TestListingAgainWhileAWindowIsShown(t *testing.T) {
+	m, f := tmuxModel(t, somePanes())
+	m.deps.rescan = nil
+	f.result = openResult{run: ran{}, failed: "It could not be shown"}
+	show := press(m, "enter")
+	_, back := m.Update(terminalBackMsg{})
+	for _, cmd := range parts(back) {
+		m.Update(cmd())
+	}
+	if next := deliver(t, m, show); next == nil {
+		t.Error("the window was not shown")
+	}
+	if press(m, "esc"); m.tmux != nil {
+		t.Error("the screen does not listen to keys any more")
+	}
+}
+
 func TestTmuxWindowThatHasGone(t *testing.T) {
 	m, f := tmuxModel(t, somePanes())
 	for range 9 {

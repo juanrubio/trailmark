@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/juanrubio/trailmark/internal/config"
@@ -227,6 +228,43 @@ func TestDestinationIsDecidedAgain(t *testing.T) {
 	}
 	if recs := o.launches(t); len(recs) != 1 || recs[0].Return != (launch.Return{}) {
 		t.Errorf("records = %+v, want no return through tmux", recs)
+	}
+}
+
+func TestOpenedElsewhereSinceTheCheck(t *testing.T) {
+	srv := tmuxtest.Start(t)
+	o := newMachineOpener(t, srv)
+	r := o.request(continuation.Resume, o.repo)
+	c := o.check(t.Context(), r)
+	if c.reason != "" || c.found.Open {
+		t.Fatalf("check = %+v", c)
+	}
+	path, err := o.store.Add(launch.Record{
+		Action: continuation.Resume, Provider: r.prepared.Provider, Store: r.store, SessionID: r.prepared.SessionID,
+		Program: filepath.Join(o.bin, "codex"), Args: r.prepared.Args, Dir: o.repo,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := syscall.Flock(int(other.Fd()), syscall.LOCK_EX); err != nil { // as its supervisor does
+		t.Fatal(err)
+	}
+	for _, where := range []openWhere{openTmux, openHere} {
+		if got := o.open(t.Context(), r, c, where); got.changed == nil || !got.changed.found.Open || got.run != nil || got.err != nil {
+			t.Errorf("open = %+v, want the warning", got)
+		}
+	}
+	if recs := o.launches(t); len(recs) != 1 {
+		t.Errorf("%d launches, want only the other one", len(recs))
+	}
+	r.anyway = true
+	if got := o.open(t.Context(), r, c, openHere); got.run == nil {
+		t.Errorf("open anyway = %+v", got)
 	}
 }
 
