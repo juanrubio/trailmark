@@ -39,6 +39,16 @@ environment variable overrides the config directory.
   any already-derived index rows for it. Source logs are never
   modified.
 
+Several windows, and hand edits, can share the file. A save applies
+only what that window changed (entries it added to or removed from a
+list, and single values it set) to the file as it is at that moment,
+and the window takes the merged result. Each scan, and each load of
+Memories, first picks up what changed in the file, exclusions included.
+If the file cannot be parsed at that point, a save fails with an error
+and leaves it untouched, and a scan goes on with the settings already
+in memory. A symlinked `config.json` stays a symlink; its target is
+replaced.
+
 ## Provider homes in prepared commands
 
 Codex and Claude Code load settings, hooks, and MCP servers from their

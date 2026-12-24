@@ -3,10 +3,10 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -24,7 +24,7 @@ type Root struct {
 // are never persisted back as if the user had configured them.
 type Config struct {
 	IndexingDays        *int `json:"indexing_days,omitempty"`
-	scopeMu             sync.RWMutex
+	mu                  sync.RWMutex
 	Theme               string   `json:"theme,omitempty"`
 	Roots               []Root   `json:"roots,omitempty"`
 	MemoryRoots         []Root   `json:"memory_roots,omitempty"`
@@ -32,6 +32,10 @@ type Config struct {
 	DisableDefaultRoots bool     `json:"disable_default_roots,omitempty"`
 
 	extraRoots []Root
+	// lastRead is the file as last read or written, nil if there was
+	// none; loaded marks a Config that Load produced.
+	lastRead []byte
+	loaded   bool
 }
 
 // Dir returns Trailmark's configuration directory.
@@ -101,214 +105,92 @@ func DefaultRoots() []Root {
 // roots and no exclusions. Configured roots are additional to defaults
 // only when they name a different path.
 func Load() (*Config, error) {
-	dir, err := Dir()
+	path, err := filePath()
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "config.json")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return &Config{extraRoots: DefaultRoots()}, nil
+		return &Config{extraRoots: DefaultRoots(), loaded: true}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read config %s: %w", path, err)
 	}
-	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", path, err)
-	}
-	for _, r := range cfg.Roots {
-		if r.Provider != model.ProviderClaudeCode && r.Provider != model.ProviderCodex && r.Provider != model.ProviderAgy {
-			return nil, fmt.Errorf("parse config %s: unknown provider %q", path, r.Provider)
-		}
-		if r.Path == "" {
-			return nil, fmt.Errorf("parse config %s: root for provider %q has an empty path", path, r.Provider)
-		}
-	}
-	for _, r := range cfg.MemoryRoots {
-		if r.Provider != model.ProviderClaudeCode && r.Provider != model.ProviderCodex {
-			return nil, fmt.Errorf("parse config %s: unknown provider %q in memory root", path, r.Provider)
-		}
-		if r.Path == "" {
-			return nil, fmt.Errorf("parse config %s: memory root for provider %q has an empty path", path, r.Provider)
-		}
-	}
-	if cfg.IndexingDays != nil && !ValidIndexingDays(*cfg.IndexingDays) {
-		return nil, fmt.Errorf("parse config %s: indexing_days must be 0, 7, or 30", path)
-	}
-	cfg.Theme = NormalizeTheme(cfg.Theme)
-	if !cfg.DisableDefaultRoots {
-		cfg.extraRoots = DefaultRoots()
-	}
-	return &cfg, nil
-}
-
-// Save persists the user-owned configuration (configured roots,
-// exclusions, and the default-roots flag) with user-only
-// permissions. Detected defaults are never written back.
-func (c *Config) Save() error {
-	c.scopeMu.Lock()
-	defer c.scopeMu.Unlock()
-	return c.saveLocked()
-}
-
-func (c *Config) saveLocked() error {
-	if c.IndexingDays != nil && !ValidIndexingDays(*c.IndexingDays) {
-		return fmt.Errorf("indexing_days must be 0, 7, or 30")
-	}
-	dir, err := Dir()
+	v, err := parseFile(path, data)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create config dir %s: %w", dir, err)
-	}
-	path := filepath.Join(dir, "config.json")
-	// Preserve unknown fields from an existing file, overlay the
-	// known keys, and write atomically via a temp file plus rename
-	// so a crash cannot corrupt the config.
-	merged := map[string]json.RawMessage{}
-	if existing, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(existing, &merged)
-	}
-	set := func(key string, v any) error {
-		if v == nil {
-			delete(merged, key)
-			return nil
-		}
-		data, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		merged[key] = data
-		return nil
-	}
-	if c.IndexingDays == nil {
-		delete(merged, "indexing_days")
-	} else if err := set("indexing_days", *c.IndexingDays); err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	if err := set("theme", NormalizeTheme(c.Theme)); err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	if len(c.Roots) > 0 {
-		if err := set("roots", c.Roots); err != nil {
-			return fmt.Errorf("encode config: %w", err)
-		}
-	} else {
-		delete(merged, "roots")
-	}
-	if len(c.MemoryRoots) > 0 {
-		if err := set("memory_roots", c.MemoryRoots); err != nil {
-			return fmt.Errorf("encode config: %w", err)
-		}
-	} else {
-		delete(merged, "memory_roots")
-	}
-	if len(c.Exclusions) > 0 {
-		if err := set("exclusions", c.Exclusions); err != nil {
-			return fmt.Errorf("encode config: %w", err)
-		}
-	} else {
-		delete(merged, "exclusions")
-	}
-	if c.DisableDefaultRoots {
-		if err := set("disable_default_roots", true); err != nil {
-			return fmt.Errorf("encode config: %w", err)
-		}
-	} else {
-		delete(merged, "disable_default_roots")
-	}
-	data, err := json.MarshalIndent(merged, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("write config %s: %w", tmp, err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("replace config %s: %w", path, err)
-	}
-	return nil
+	cfg := &Config{lastRead: data, loaded: true}
+	cfg.setValuesLocked(v)
+	return cfg, nil
 }
 
 // Snapshot returns an independent copy safe to read from another
-// goroutine while the live config is mutated (for example by
-// Settings) on the owner's goroutine. Slice contents are copied.
+// goroutine while the live config is changed (for example by
+// Settings). Slice contents are copied.
 func (c *Config) Snapshot() *Config {
 	if c == nil {
 		return nil
 	}
-	c.scopeMu.RLock()
-	defer c.scopeMu.RUnlock()
-	snap := &Config{
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.copyLocked()
+}
+
+func (c *Config) copyLocked() *Config {
+	v := c.valuesLocked()
+	return &Config{
+		IndexingDays:        v.IndexingDays,
 		Theme:               c.Theme,
-		Roots:               append([]Root{}, c.Roots...),
-		MemoryRoots:         append([]Root{}, c.MemoryRoots...),
-		Exclusions:          append([]string{}, c.Exclusions...),
+		Roots:               v.Roots,
+		MemoryRoots:         v.MemoryRoots,
+		Exclusions:          v.Exclusions,
 		DisableDefaultRoots: c.DisableDefaultRoots,
-		extraRoots:          append([]Root{}, c.extraRoots...),
+		extraRoots:          slices.Clone(c.extraRoots),
 	}
-	if c.IndexingDays != nil {
-		days := *c.IndexingDays
-		snap.IndexingDays = &days
-	}
-	return snap
 }
 
 // AddRoot records a configured root and reports whether it changed.
 func (c *Config) AddRoot(r Root) bool {
-	for _, existing := range c.Roots {
-		if existing.Provider == r.Provider && Canonical(existing.Path) == Canonical(r.Path) {
-			return false
-		}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if slices.ContainsFunc(c.Roots, sameRoot(r.Provider, r.Path)) {
+		return false
 	}
-	c.Roots = append(c.Roots, r)
+	c.Roots = append(slices.Clone(c.Roots), r)
 	return true
 }
 
 // RemoveConfiguredRoot drops a user-configured root.
 func (c *Config) RemoveConfiguredRoot(provider model.Provider, path string) bool {
-	for i, r := range c.Roots {
-		if r.Provider == provider && Canonical(r.Path) == Canonical(path) {
-			c.Roots = append(c.Roots[:i], c.Roots[i+1:]...)
-			return true
-		}
-	}
-	return false
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return removeAll(&c.Roots, sameRoot(provider, path))
 }
 
 // IsConfiguredRoot reports whether the root came from the config file.
 func (c *Config) IsConfiguredRoot(provider model.Provider, path string) bool {
-	for _, r := range c.Roots {
-		if r.Provider == provider && Canonical(r.Path) == Canonical(path) {
-			return true
-		}
-	}
-	return false
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.ContainsFunc(c.Roots, sameRoot(provider, path))
 }
 
 // AddMemoryRoot records a configured memory root and reports whether it changed.
 func (c *Config) AddMemoryRoot(r Root) bool {
-	for _, existing := range c.MemoryRoots {
-		if existing.Provider == r.Provider && Canonical(existing.Path) == Canonical(r.Path) {
-			return false
-		}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if slices.ContainsFunc(c.MemoryRoots, sameRoot(r.Provider, r.Path)) {
+		return false
 	}
-	c.MemoryRoots = append(c.MemoryRoots, r)
+	c.MemoryRoots = append(slices.Clone(c.MemoryRoots), r)
 	return true
 }
 
 // RemoveMemoryRoot drops a user-configured memory root.
 func (c *Config) RemoveMemoryRoot(provider model.Provider, path string) bool {
-	for i, r := range c.MemoryRoots {
-		if r.Provider == provider && Canonical(r.Path) == Canonical(path) {
-			c.MemoryRoots = append(c.MemoryRoots[:i], c.MemoryRoots[i+1:]...)
-			return true
-		}
-	}
-	return false
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return removeAll(&c.MemoryRoots, sameRoot(provider, path))
 }
 
 // RemoveConfiguredMemoryRoot is an alias for RemoveMemoryRoot.
@@ -318,45 +200,58 @@ func (c *Config) RemoveConfiguredMemoryRoot(provider model.Provider, path string
 
 // IsConfiguredMemoryRoot reports whether the memory root came from the config file.
 func (c *Config) IsConfiguredMemoryRoot(provider model.Provider, path string) bool {
-	for _, r := range c.MemoryRoots {
-		if r.Provider == provider && Canonical(r.Path) == Canonical(path) {
-			return true
-		}
-	}
-	return false
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.ContainsFunc(c.MemoryRoots, sameRoot(provider, path))
 }
 
 // AddExclusion records an exclusion path.
 func (c *Config) AddExclusion(path string) bool {
-	for _, ex := range c.Exclusions {
-		if Canonical(ex) == Canonical(path) {
-			return false
-		}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if slices.ContainsFunc(c.Exclusions, samePath(path)) {
+		return false
 	}
-	c.Exclusions = append(c.Exclusions, path)
+	c.Exclusions = append(slices.Clone(c.Exclusions), path)
 	return true
 }
 
-// RemoveExclusion drops one exclusion path.
+// RemoveExclusion drops an exclusion path.
 func (c *Config) RemoveExclusion(path string) bool {
-	for i, ex := range c.Exclusions {
-		if Canonical(ex) == Canonical(path) {
-			c.Exclusions = append(c.Exclusions[:i], c.Exclusions[i+1:]...)
-			return true
-		}
-	}
-	return false
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return removeAll(&c.Exclusions, samePath(path))
+}
+
+func sameRoot(provider model.Provider, path string) func(Root) bool {
+	same := samePath(path)
+	return func(r Root) bool { return r.Provider == provider && same(r.Path) }
+}
+
+func samePath(path string) func(string) bool {
+	canon := Canonical(path)
+	return func(other string) bool { return Canonical(other) == canon }
+}
+
+// removeAll drops every match, so that an entry another window wrote
+// in a second spelling goes too, and reports whether any did.
+func removeAll[T any](list *[]T, match func(T) bool) bool {
+	kept := slices.DeleteFunc(slices.Clone(*list), match)
+	removed := len(kept) != len(*list)
+	*list = kept
+	return removed
 }
 
 // EffectiveRoots returns configured roots plus detected defaults
 // (unless disabled), deduplicated by provider plus canonical path.
 // A Config built directly uses exactly the roots it names.
 func (c *Config) EffectiveRoots() []Root {
+	snap := c.Snapshot()
 	seen := map[string]bool{}
 	var out []Root
-	all := append([]Root{}, c.Roots...)
-	if !c.DisableDefaultRoots {
-		all = append(all, c.extraRoots...)
+	all := snap.Roots
+	if !snap.DisableDefaultRoots {
+		all = append(all, snap.extraRoots...)
 	}
 	for _, r := range all {
 		key, err := canonical(r.Path)
@@ -380,7 +275,11 @@ func (c *Config) Excluded(path string) bool {
 	if err != nil {
 		canon = filepath.Clean(path)
 	}
-	for _, ex := range c.Exclusions {
+	// Copied, so that resolving links does not hold the lock.
+	c.mu.RLock()
+	exclusions := slices.Clone(c.Exclusions)
+	c.mu.RUnlock()
+	for _, ex := range exclusions {
 		exCanon, err := canonical(ex)
 		if err != nil {
 			exCanon = filepath.Clean(ex)
@@ -428,26 +327,21 @@ func ValidIndexingDays(days int) bool { return days == 0 || days == 7 || days ==
 
 // IndexingScope snapshots the configured age scope without waiting for scans.
 func (c *Config) IndexingScope() (int, bool) {
-	c.scopeMu.RLock()
-	defer c.scopeMu.RUnlock()
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	if c.IndexingDays == nil {
 		return 0, false
 	}
 	return *c.IndexingDays, true
 }
 
-// SetIndexingScope persists the scope and restores the previous value on failure.
+// SetIndexingScope persists the scope and keeps the previous value on failure.
 func (c *Config) SetIndexingScope(days int) error {
 	if !ValidIndexingDays(days) {
 		return fmt.Errorf("indexing_days must be 0, 7, or 30")
 	}
-	c.scopeMu.Lock()
-	defer c.scopeMu.Unlock()
-	previous := c.IndexingDays
-	c.IndexingDays = &days
-	if err := c.saveLocked(); err != nil {
-		c.IndexingDays = previous
-		return err
-	}
-	return nil
+	return c.Update(func(draft *Config) error {
+		draft.IndexingDays = &days
+		return nil
+	})
 }
