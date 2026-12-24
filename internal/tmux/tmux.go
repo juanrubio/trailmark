@@ -34,6 +34,8 @@ type Tmux struct {
 const defaultPatience = 5 * time.Second
 
 var (
+	// ErrMissing is no tmux on the PATH.
+	ErrMissing = errors.New("tmux is not installed, or not on your PATH.")
 	// ErrNoAnswer is a command that did not end in time. What it asked
 	// for may have happened.
 	ErrNoAnswer = errors.New("tmux did not answer")
@@ -76,7 +78,6 @@ type Client struct {
 // Find finds tmux on a PATH and checks its version. env is what decides
 // which server it talks to.
 func Find(ctx context.Context, path string, env []string) (Tmux, error) {
-	missing := errors.New("tmux is not installed, or not on your PATH.")
 	for _, dir := range filepath.SplitList(path) {
 		if !filepath.IsAbs(dir) {
 			continue
@@ -95,7 +96,7 @@ func Find(ctx context.Context, path string, env []string) (Tmux, error) {
 		}
 		return t, nil
 	}
-	return Tmux{}, missing
+	return Tmux{}, ErrMissing
 }
 
 var released = regexp.MustCompile(`^tmux (?:next-)?(\d+)\.(\d+)`)
