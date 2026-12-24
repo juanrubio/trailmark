@@ -90,6 +90,10 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pathsResolvedMsg:
 		m.onPathsResolved(msg)
 		return m, nil
+	case openCheckedMsg:
+		return m, m.onOpenChecked(msg)
+	case openedMsg:
+		return m, m.onOpened(msg)
 	case copyDoneMsg:
 		return m, m.finishCopy(msg)
 	case cacheClearedMsg:
@@ -144,6 +148,9 @@ func (m *appModel) onScanDone(msg scanDoneMsg) {
 		return
 	}
 	m.failedRoots = msg.failedRoots
+	if msg.err == nil {
+		defer m.closeSheetWithoutSession()
+	}
 	if msg.id != 0 && msg.id == m.applyScanID {
 		m.applyScanID = 0
 		m.applyNextScan = false
@@ -345,11 +352,11 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 			m.openTranscript(c.row, 0, false)
 		}
 	case "r":
-		m.openSheet(continuation.Resume)
+		return m, m.openSheet(continuation.Resume)
 	case "f":
-		m.openSheet(continuation.Fork)
+		return m, m.openSheet(continuation.Fork)
 	case "n":
-		m.openSheet(continuation.Clean)
+		return m, m.openSheet(continuation.Clean)
 	case "c":
 		m.openCopyMenu()
 	case "s":
@@ -445,14 +452,11 @@ func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 		m.openSearch()
 		return m, nil
 	case "r":
-		m.openSheet(continuation.Resume)
-		return m, nil
+		return m, m.openSheet(continuation.Resume)
 	case "f":
-		m.openSheet(continuation.Fork)
-		return m, nil
+		return m, m.openSheet(continuation.Fork)
 	case "n":
-		m.openSheet(continuation.Clean)
-		return m, nil
+		return m, m.openSheet(continuation.Clean)
 	case "c":
 		m.openCopyMenu()
 		return m, nil
@@ -865,29 +869,7 @@ func (m *appModel) afterFilterChange() {
 
 func (m *appModel) isWide() bool { w, _, _, _ := m.viewport(); return w >= 110 }
 
-// --- continuation sheet and copying ---
-
-func (m *appModel) openSheet(action continuation.Action) {
-	c, ok := m.selected()
-	if !ok {
-		return
-	}
-	capability := m.deps.caps[c.row.Provider]
-	home := continuation.HomeEnv(action, c.row.Provider, c.row.Store, m.configuredRoots())
-	prepared := continuation.Prepare(continuation.Request{
-		Action: action, Capability: capability, Provider: c.row.Provider,
-		SessionID: c.row.ID, CWD: c.row.CWD, Purpose: c.row.Purpose, Home: home,
-		Options: m.agentOptions()[c.row.Provider],
-	})
-	prepared = continuation.RestrictSubagent(prepared, c.row.ParentID)
-	if prepared.Available {
-		prepared.ConfigHome = home.ConfigHome
-	}
-	m.sheet = &prepared
-	m.sheetState = ""
-	m.sheetScroll = 0
-	m.overlay = overlaySheet
-}
+// --- copying ---
 
 // configuredRoots copies the session roots the user configured.
 func (m *appModel) configuredRoots() []config.Root {
@@ -910,21 +892,6 @@ func (m *appModel) settingsNow() *config.Config {
 		return nil
 	}
 	return m.deps.snapshotConfig()
-}
-
-func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
-	switch s {
-	case "j", "down", "k", "up":
-		scrollShown(s, &m.sheetScroll, func() { m.viewSheet(m.sheetSize()) })
-	case "esc", "q":
-		m.overlay = overlayNone
-		m.sheet = nil
-	case "enter", "c":
-		if m.sheet != nil && m.sheet.Available && m.deps.copier != nil {
-			return m, m.copySheet()
-		}
-	}
-	return m, nil
 }
 
 // scrollShown moves a scroll offset one line from where the text is

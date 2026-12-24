@@ -85,6 +85,7 @@ type dataDeps struct {
 	snapshotConfig func() *config.Config
 	loadMemories   func(ctx context.Context, sessions []index.SessionRow, cfg *config.Config) (*memory.Catalog, error)
 	copier         clipboard.Copier
+	opener         opener // nil when only copying is possible
 	settings       settingsStore
 	rescan         func(ctx context.Context) ([]index.SessionRow, []string, error)
 }
@@ -184,6 +185,7 @@ type appModel struct {
 	copyScroll  int
 	copyReturn  string // "menu", "transcript", "search" or "memories"
 	sheetScroll int
+	opening     sheetOpening
 
 	previewCache previewWrap
 }

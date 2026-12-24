@@ -214,7 +214,7 @@ func TestProjectSelectorCountsIgnoreTheTimeWindow(t *testing.T) {
 // another value and can move it, and the cursor must stay on it.
 func TestProjectSelectorKeepsTheRowWhenItsRepositoryIsFound(t *testing.T) {
 	f := newRepoFixture(t)
-	m := launch(f.plain, "/fictional/home", sessionsAt(f.app, f.sub, f.wt, f.clone))
+	m := launchedAt(f.plain, "/fictional/home", sessionsAt(f.app, f.sub, f.wt, f.clone))
 	send(m, "p")
 	row := func() string { return m.selectorOptions()[m.selCursor].label }
 	for row() != f.clone {

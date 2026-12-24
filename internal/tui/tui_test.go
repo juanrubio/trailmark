@@ -378,7 +378,7 @@ func TestResumeSheetShowsCommandAndCopies(t *testing.T) {
 		}
 	}
 	fake := m.deps.copier.(*fakeClipboard)
-	send(m, "enter")
+	send(m, "c")
 	if m.sheetState != "copied" || !strings.Contains(fake.text, "codex resume") {
 		t.Errorf("copied = %q state=%q", fake.text, m.sheetState)
 	}
@@ -392,7 +392,7 @@ func TestSheetClipboardFailureShowsSelectableText(t *testing.T) {
 	m := testModel(t)
 	m.deps.copier = &fakeClipboard{err: errFakeClipboard}
 	send(m, "r")
-	send(m, "enter")
+	send(m, "c")
 	// No helper worked, so the command went to the terminal.
 	if m.sheetState != copySent {
 		t.Fatalf("state = %q, want sent", m.sheetState)
@@ -441,7 +441,7 @@ func TestFailedSheetShowsExactCommand(t *testing.T) {
 	m := testModel(t)
 	m.deps.copier = &fakeClipboard{err: errFakeClipboard}
 	send(m, "r")
-	send(m, "enter")
+	send(m, "c")
 	if m.sheetState != copySent {
 		t.Fatalf("state = %q", m.sheetState)
 	}

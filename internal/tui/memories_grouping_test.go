@@ -16,7 +16,7 @@ import (
 // root only, and one memory recorded in each of dirs, newest first.
 func groupedModel(t *testing.T, launchDir string, f repoFixture, dirs ...string) *appModel {
 	t.Helper()
-	m := launch(launchDir, "/fictional/home", sessionsAt(f.app, f.sub, f.plain))
+	m := launchedAt(launchDir, "/fictional/home", sessionsAt(f.app, f.sub, f.plain))
 	resolve(m)
 	cat := &memory.Catalog{Sources: []memory.SourceStatus{{State: "ok"}}}
 	for i, dir := range dirs {
