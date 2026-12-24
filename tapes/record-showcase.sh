@@ -25,6 +25,8 @@ export TRAILMARK_CONFIG_DIR="$demo_dir/config"
 export TRAILMARK_DATA_DIR="$demo_dir/data"
 export TERM=xterm-256color COLORTERM=truecolor
 unset NO_COLOR
+# These would add the recorder's own sessions and memories.
+unset CLAUDE_CONFIG_DIR CODEX_HOME XDG_CONFIG_HOME XDG_DATA_HOME
 cd "$HOME"
 exec "$demo_dir/bin/trailmark"
 SH

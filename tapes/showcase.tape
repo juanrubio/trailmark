@@ -1,5 +1,5 @@
 # Run via ./tapes/record-showcase.sh: it builds the real application and
-# supplies an isolated launcher with fictional Codex and Claude Code logs.
+# supplies an isolated launcher with fictional session logs and memories.
 Output ../docs/media/showcase.gif
 Set Shell bash
 Set Width 1440
@@ -22,40 +22,58 @@ Sleep 3s
 
 # Recognize recent work across projects and harnesses.
 Type "j"
-Sleep 2s
+Sleep 1500ms
 Type "j"
 Sleep 2s
-Type "kk"
-Sleep 1s
-Type "h"
-Sleep 1500ms
-Down 2
-Enter
-Sleep 2s
-Type "h"
-Up 2
-Enter
-Sleep 1s
 
-# Inspect the underlying conversation and find a passage.
-Type "t"
-Sleep 2s
-Type "/"
-Type@80ms "shortcuts"
+# Search every session, then open a result at its match.
+Type "s"
+Sleep 700ms
+Type@90ms "timeout"
+Sleep 300ms
 Enter
-Sleep 2s
+Wait+Screen /3 matches|1 match/
+Sleep 2500ms
+Down 2
+Sleep 1s
+Enter
+Sleep 3s
+Escape
+Sleep 400ms
 Escape
 Sleep 700ms
+
+# Find a project by typing part of its name.
+Type "p"
+Sleep 1s
+Type@120ms "harb"
+Sleep 1s
+Enter
+Sleep 1500ms
 
 # Prepare a continuation command; never copy or execute it.
 Type "r"
 Sleep 3s
 Escape
-Sleep 1s
-Type "q"
-Sleep 1500ms
-Escape
+Sleep 700ms
+
+# Browse what the agents saved to memory, across all projects.
+Type "p"
+Sleep 500ms
+Up 6
+Sleep 500ms
+Enter
+Sleep 700ms
+Type "m"
 Sleep 2s
+Type "j"
+Sleep 500ms
+Type "j"
+Sleep 500ms
+Type "j"
+Sleep 3s
+Type "m"
+Sleep 2500ms
 Hide
 Type "qy"
 Sleep 500ms
