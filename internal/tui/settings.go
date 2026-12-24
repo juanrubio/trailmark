@@ -493,6 +493,14 @@ func (m *appModel) rescanCmd(apply bool) tea.Cmd {
 	if m.deps.rescan == nil {
 		return nil
 	}
+	// An empty index with no saved scope must not parse unasked.
+	if store, ok := m.deps.settings.(indexingScopeStore); ok && len(m.sessions) == 0 {
+		if _, set := store.IndexingDays(); !set {
+			m.chooseIndexingScope, m.scopeCursor = true, 1
+			m.settings = nil
+			return nil
+		}
+	}
 	m.applyNextScan = apply
 	m.scanSeq++
 	m.scansRunning++
