@@ -17,4 +17,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - run: sudo apt-get update -q && sudo apt-get install -yq tmux
       - run: make check
+  # Opening conversations depends on the system: terminals, locks, tmux.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: brew install tmux
+      - run: go test ./internal/launch ./internal/tmux/... ./cmd/trailmark
