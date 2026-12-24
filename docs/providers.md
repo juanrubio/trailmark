@@ -100,7 +100,8 @@ Verified on 2026-12-23 against the local store and `agy --help`.
   (falls back to `transcript.jsonl` when `transcript_full.jsonl` is
   absent; sibling compact `transcript.jsonl` and chunked copies under
   `chunks/` are ignored as non-session duplicates so each conversation
-  produces one card).
+  produces one card). A full transcript that appears later replaces the
+  indexed compact one at the next scan, whatever the indexing scope.
 - **Record shape:** JSONL step records with `step_index`, `source`,
   `type` (`USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`, `ERROR_MESSAGE`,
   `SYSTEM_MESSAGE`, `CHECKPOINT`), `status`, `created_at`, `content`,
