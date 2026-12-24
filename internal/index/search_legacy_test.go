@@ -147,7 +147,7 @@ func (ix *Index) legacySearch(ctx context.Context, query string, paths []string,
 		if path == "" {
 			continue
 		}
-		rows, err := ix.db.QueryContext(ctx, `SELECT seq, kind, snippet(messages_fts, 0, '[', ']', '…', 12), bm25(messages_fts)
+		rows, err := ix.db.QueryContext(ctx, `SELECT seq, kind, snippet(messages_fts, 0, '`+MatchStart+`', '`+MatchEnd+`', '…', 12), bm25(messages_fts)
 			FROM messages_fts WHERE messages_fts MATCH ? AND source_path = ? ORDER BY bm25(messages_fts) LIMIT 3`, match, path)
 		if err != nil {
 			return nil, fmt.Errorf("fetch group hits: %w", err)

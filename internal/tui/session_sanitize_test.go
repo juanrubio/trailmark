@@ -191,14 +191,16 @@ func TestSheetShowsExactlyTheCopiedCommand(t *testing.T) {
 }
 
 func TestSnippetSanitizingKeepsMatches(t *testing.T) {
-	for _, tc := range []struct{ query, snippet, want string }{
-		{"word", "a [word]\x1b[2J b", "a [word] b"},
-		{"word", "a \x1b[word] b", "a [word] b"},
-		{"31m", "\x1b[[31m] red", "[31m] red"},
-		{"Upload", "\x1b[upload]\tworker\ndone", "[upload] worker done"},
-		{"word", "\x1b[31m[word]", "[word]"},
+	const on, off = index.MatchStart, index.MatchEnd
+	style := testModel(t).styles().match
+	for _, tc := range []struct{ snippet, want string }{
+		{"a " + on + "word" + off + "\x1b[2J b", "a [word] b"},
+		{"a \x1b" + on + "word" + off + " b", "a [word] b"},
+		{"\x1b[" + on + "31m" + off + " red", "[31m] red"},
+		{"\x1b" + on + "upload" + off + "\tworker\ndone", "[upload] worker done"},
+		{"\x1b[31m" + on + "word" + off, "[word]"},
 	} {
-		if got := snippetLine(tc.snippet, tc.query); got != tc.want {
+		if got := ansi.Strip(renderSnippet(tc.snippet, style)); got != tc.want {
 			t.Errorf("%q: got %q want %q", tc.snippet, got, tc.want)
 		}
 	}

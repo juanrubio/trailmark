@@ -294,6 +294,10 @@ func (m *appModel) openSearchEntry() {
 	}
 	hit := g.hits[e.hit]
 	m.openTranscript(g.row, hit.Seq, true)
+	// Carry the query over, so the passage is highlighted and its
+	// other matches can be stepped through.
+	m.transcript.query = st.query
+	m.runTranscriptSearch(m.transcript)
 }
 
 // selectSession moves home selection to a session, expanding its
@@ -368,8 +372,8 @@ func (m *appModel) viewSearch(w, h int) string {
 			case "tool_call":
 				kind = "tool call"
 			}
-			snippet := snippetLine(hit.Snippet, st.query)
-			lines = append(lines, "  "+markerFor(entryIdx == st.cursor)+m.styles().muted.Render(kind+"  ")+highlightWithStyle(truncate(snippet, max(1, w-lipgloss.Width(kind)-6)), st.query, m.styles().match))
+			snippet := renderSnippet(hit.Snippet, m.styles().match)
+			lines = append(lines, "  "+markerFor(entryIdx == st.cursor)+m.styles().muted.Render(kind+"  ")+truncate(snippet, max(1, w-lipgloss.Width(kind)-6)))
 			entryIdx++
 		}
 		lines = append(lines, "", m.rule(w))

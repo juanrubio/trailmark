@@ -72,6 +72,7 @@ type dataDeps struct {
 	around            func(ctx context.Context, sourcePath string, seq, before, after int) ([]index.TranscriptMessage, int, int, error)
 	inSession         func(ctx context.Context, sourcePath, query string) ([]int, error)
 	content           func(ctx context.Context, query string, paths []string, limit int) ([]index.ContentGroup, error)
+	marks             func(ctx context.Context, sourcePath, query string, from, to int) (map[int]string, error)
 	caps              map[model.Provider]model.Capability
 	// snapshotConfig copies live configuration on the update
 	// goroutine (where Settings mutations also happen); the

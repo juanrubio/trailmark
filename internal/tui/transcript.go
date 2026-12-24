@@ -24,8 +24,13 @@ type transcriptState struct {
 	query      string
 	searching  bool
 	searchPrev string
-	matches    []int // matching seq numbers, ascending
-	matchPos   int   // index into matches, -1 when none active
+	matches    []int          // matching seq numbers, ascending
+	matchPos   int            // index into matches, -1 when none active
+	markQuery  string         // the query matches belong to
+	marked     map[int]string // marked text of loaded matching messages
+	markedFrom int            // the seq range marks were asked for
+	markedTo   int
+	marking    bool
 	status     string
 	lineScroll int
 }
@@ -286,6 +291,8 @@ func (m *appModel) runTranscriptSearch(t *transcriptState) {
 		return
 	}
 	t.matches = seqs
+	t.markQuery, t.marked = t.query, nil
+	t.markedFrom, t.markedTo, t.marking = 0, 0, false
 	if len(seqs) == 0 {
 		t.matchPos = -1
 		t.status = "No matches in this session."
@@ -408,10 +415,13 @@ func (m *appModel) transcriptLines(t *transcriptState, w int) ([]string, int) {
 			continue
 		}
 		lines = append(lines, marker+m.styles().accent.Render(roleLabel(msg))+m.styles().muted.Render(ts))
-		for _, l := range wrapTranscript(sanitizeText(msg.Text), w-2) {
-			if matchSet[msg.Seq] && t.query != "" {
-				l = highlightWithStyle(l, t.query, m.styles().match)
+		body := wrapTranscript(sanitizeText(msg.Text), w-2)
+		if matchSet[msg.Seq] {
+			if marked, ok := t.marked[msg.Seq]; ok {
+				body = markLines(body, marked, m.styles().match)
 			}
+		}
+		for _, l := range body {
 			lines = append(lines, "  "+l)
 		}
 		lines = append(lines, "", m.rule(w))

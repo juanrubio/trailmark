@@ -39,6 +39,35 @@ Upgrading the index built by the earlier version took 2.6 s on open.
 The upgrade copies the stored messages, so the file grew from 160 to
 235 MB; the freed pages are reused by later indexing.
 
+### Prefix matching
+
+Unquoted terms of two or more characters now match the start of words,
+so the same query finds more messages. Measured on the same corpus
+and index, five runs per query, median, all 1,000 sessions, up to 50
+groups; load average 4 to 6.
+
+| Query | Exact words | Matches | Prefix | Matches |
+| --- | --- | --- | --- | --- |
+| `upload` | 201 ms | 237 | 490 ms | 969 |
+| `benchmark` | 184 ms | 230 | 560 ms | 968 |
+| `deployment worker` | 117 ms | 77 | 621 ms | 3,128 |
+| `"search index"` (quoted, unchanged) | 23 ms | 26 | 21 ms | 26 |
+| `de` | 1 ms | 0 | 551 ms | 962 |
+| `se` | 2 ms | 0 | 1.0 s | 3,557 |
+| `re` | 1 ms | 0 | 2.2 s | 3,558 |
+| `re de` | 1 ms | 0 | 2.3 s | 3,327 |
+
+Match counts are totals over the groups returned. The benchmark
+tool's warm search p95 rose from 378 ms to 945 ms. Short prefixes
+that begin common words are the slow case. The index has no FTS5
+prefix index.
+
+Searching inside the 2,382-message transcript takes 5 to 140 ms.
+Highlighting tokenizes the loaded messages again, in the background.
+For 200 messages of this transcript, which average 47 KB (9.4 MB in
+all), that took 0.7 to 1.4 s, and up to 4 s for short prefixes. It is
+proportionally faster for messages of ordinary size.
+
 ## What users should expect
 
 Indexing and search costs depend on transcript sizes and message
