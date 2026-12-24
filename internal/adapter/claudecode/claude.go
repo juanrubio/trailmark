@@ -35,7 +35,7 @@ func (Adapter) Capability() model.Capability {
 		ForkTemplate:   "claude --resume {id} --fork-session",
 		ForkSupported:  true,
 		CleanTemplate:  "claude",
-		Notes:          "Run in the recorded cwd. Templates verified against local claude --help on 2026-10-15; never executed by Trailmark.",
+		Notes:          "Run in the recorded cwd. Templates verified against local claude --help on 2026-10-15.",
 	}
 }
 

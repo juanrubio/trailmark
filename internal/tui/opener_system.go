@@ -179,9 +179,9 @@ func (o *systemOpener) openInTmux(ctx context.Context, r openRequest, record lau
 	args := []string{o.self, launch.Argument, file}
 	var window tmux.Window
 	if now.dest.SessionID == "" {
-		window, err = place.Create(ctx, now.dest.Name, record.Dir, r.width, r.height, args)
+		window, err = place.Create(ctx, now.dest.Name, record.Args[0], record.Dir, r.width, r.height, args)
 	} else {
-		window, err = place.AddWindow(ctx, now.dest.SessionID, record.Dir, args)
+		window, err = place.AddWindow(ctx, now.dest.SessionID, record.Args[0], record.Dir, args)
 	}
 	switch {
 	case errors.Is(err, tmux.ErrDuplicate):

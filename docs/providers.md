@@ -44,8 +44,11 @@ than simulated.
   - A session in `~/.claude` while `CLAUDE_CONFIG_DIR` points elsewhere
     is prefixed with `env -u CLAUDE_CONFIG_DIR`, not set to the default:
     the two keep their state in different files.
-- **Unavailable:** launching or executing any of these from Trailmark
-  (MVP prepares and copies commands only, in a later phase).
+- **Open elsewhere:** while it runs, Claude Code keeps
+  `<home>/sessions/<pid>.json`. Trailmark reads `pid`, `sessionId` and
+  `procStart`, and counts it only if that process runs and started at
+  that time (Linux). This is not documented by the provider. The `.key`
+  files beside it are never opened.
 
 ## Codex
 
@@ -89,7 +92,9 @@ than simulated.
     configured root that is exactly `<home>/sessions`), because the
     tool loads settings, hooks, and MCP servers from it (see
     [configuration.md](configuration.md#provider-homes-in-prepared-commands)).
-- **Unavailable:** launching or executing any of these from Trailmark.
+- **Open elsewhere:** nothing says which conversation a running Codex
+  has. Trailmark only notes that a `codex` process, other than its
+  `app-server`, runs in the same folder (Linux).
 
 ## Antigravity CLI (`agy`)
 
@@ -133,9 +138,13 @@ Verified on 2026-12-23 against the local store and `agy --help`.
   - Fork: unavailable via CLI (`/fork` is an in-session slash command
     only; no validated native CLI fork flag exists)
   - Clean session: `agy` (launched in the recorded cwd)
-- **Unavailable:** launching or executing any of these from Trailmark,
-  native CLI fork, and provider memory-store browsing (Antigravity uses
-  workspace rules files rather than a separate memory store).
+- **Open elsewhere:** an open conversation holds a lock on
+  `<home>/presence/<conversation id>.lock`. Trailmark looks for it in
+  `/proc/locks` (Linux) and never takes it. This is not documented by the
+  provider.
+- **Unavailable:** native CLI fork, and provider memory-store browsing
+  (Antigravity uses workspace rules files rather than a separate memory
+  store).
 
 ## Prepared commands
 

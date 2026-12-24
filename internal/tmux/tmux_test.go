@@ -74,12 +74,12 @@ func TestFoldersArriveExactly(t *testing.T) {
 				if err := os.Mkdir(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				w, err := tm.Create(t.Context(), SessionName(dir), dir, 80, 24, []string{"sh", "-c", "pwd > made; exec sleep 60"})
+				w, err := tm.Create(t.Context(), SessionName(dir), "codex", dir, 80, 24, []string{"sh", "-c", "pwd > made; exec sleep 60"})
 				if err != nil {
 					t.Fatalf("%q: %v", name, err)
 				}
 				started[w.SessionID] = dir
-				again, err := tm.AddWindow(t.Context(), w.SessionID, dir, []string{"sh", "-c", "pwd > added; exec sleep 60"})
+				again, err := tm.AddWindow(t.Context(), w.SessionID, "codex", dir, []string{"sh", "-c", "pwd > added; exec sleep 60"})
 				if err != nil || again.SessionID != w.SessionID || again.WindowID == w.WindowID || again.PaneID == "" {
 					t.Fatalf("%q: %+v, %v", name, again, err)
 				}
@@ -93,7 +93,7 @@ func TestFoldersArriveExactly(t *testing.T) {
 						t.Errorf("%q: %s ran in %q", name, file, got)
 					}
 				}
-				if _, err := tm.Create(t.Context(), SessionName(dir), dir, 80, 24, []string{"sleep", "60"}); !errors.Is(err, ErrDuplicate) {
+				if _, err := tm.Create(t.Context(), SessionName(dir), "codex", dir, 80, 24, []string{"sleep", "60"}); !errors.Is(err, ErrDuplicate) {
 					t.Errorf("%d %q: a second session gave %v, want ErrDuplicate", i, name, err)
 				}
 			}
@@ -132,7 +132,7 @@ func TestSessionKeepsTheRecordedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm := client(t, tmuxtest.New(t), "PWD=/elsewhere")
-	if _, err := tm.Create(t.Context(), "s", link, 80, 24, []string{"sleep", "60"}); err != nil {
+	if _, err := tm.Create(t.Context(), "s", "codex", link, 80, 24, []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
 	if sessions, err := tm.Sessions(t.Context()); err != nil || len(sessions) != 1 || sessions[0].Path != link {
@@ -144,11 +144,11 @@ func TestArgumentsArriveUnchanged(t *testing.T) {
 	srv, dir := tmuxtest.New(t), t.TempDir()
 	tm := client(t, srv)
 	args := []string{"plain", "ends;", ";", `\;`, `a\`, "#{pane_id}", "#(touch pwned)", "$HOME `id`", "a b", "", "-t", "'\""}
-	w, err := tm.Create(t.Context(), "s", dir, 80, 24, append([]string{"sh", "-c", `printf '%s\n' "$@" > out.tmp; mv out.tmp "$0"; exec sleep 60`, filepath.Join(dir, "first")}, args...))
+	w, err := tm.Create(t.Context(), "s", "codex", dir, 80, 24, append([]string{"sh", "-c", `printf '%s\n' "$@" > out.tmp; mv out.tmp "$0"; exec sleep 60`, filepath.Join(dir, "first")}, args...))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tm.AddWindow(t.Context(), w.SessionID, dir, append([]string{"sh", "-c", `printf '%s\n' "$@" > out2.tmp; mv out2.tmp "$0"; exec sleep 60`, filepath.Join(dir, "second")}, args...)); err != nil {
+	if _, err := tm.AddWindow(t.Context(), w.SessionID, "codex", dir, append([]string{"sh", "-c", `printf '%s\n' "$@" > out2.tmp; mv out2.tmp "$0"; exec sleep 60`, filepath.Join(dir, "second")}, args...)); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"first", "second"} {
@@ -165,7 +165,7 @@ func TestArgumentsArriveUnchanged(t *testing.T) {
 
 func TestCreateUsesTheTerminalSize(t *testing.T) {
 	srv := tmuxtest.New(t)
-	w, err := client(t, srv).Create(t.Context(), "s", t.TempDir(), 91, 33, []string{"sleep", "60"})
+	w, err := client(t, srv).Create(t.Context(), "s", "codex", t.TempDir(), 91, 33, []string{"sleep", "60"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,11 +243,11 @@ func TestOutsideForgetsTheOldServer(t *testing.T) {
 func TestSwitchDetachAndAttach(t *testing.T) {
 	srv, outer := tmuxtest.Start(t), tmuxtest.Start(t)
 	tm := client(t, srv)
-	w, err := tm.Create(t.Context(), "harbor", t.TempDir(), 80, 24, []string{"sh", "-c", "echo made here; sleep 60"})
+	w, err := tm.Create(t.Context(), "harbor", "codex", t.TempDir(), 80, 24, []string{"sh", "-c", "echo made here; sleep 60"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tm.AddWindow(t.Context(), w.SessionID, t.TempDir(), []string{"sh", "-c", "echo another; sleep 60"}); err != nil {
+	if _, err := tm.AddWindow(t.Context(), w.SessionID, "codex", t.TempDir(), []string{"sh", "-c", "echo another; sleep 60"}); err != nil {
 		t.Fatal(err)
 	}
 	outer.Attach(srv, "base")

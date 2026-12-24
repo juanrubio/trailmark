@@ -43,7 +43,12 @@ agent logs to be interesting; the tests need neither.
 - `internal/memory/` — discovery and parsing of read-only provider
   memory stores.
 - `internal/continuation/` — prepares native resume/fork/clean-session
-  commands for copying; it never launches an agent.
+  commands, as text to copy and as arguments to start; it runs nothing.
+- `internal/launch/` — opens a prepared command: the supervisor (a
+  second copy of Trailmark that starts the agent and waits for it), the
+  launch files, and what is known about conversations already open.
+- `internal/tmux/` — the few tmux commands Trailmark runs. Its
+  `tmuxtest/` gives tests a private server.
 - `internal/config/`, `internal/clipboard/`, `internal/termtext/`,
   `internal/bench/` — user config and data locations, clipboard
   copying, removal of terminal codes from log text, and the
@@ -56,6 +61,7 @@ agent logs to be interesting; the tests need neither.
   [configuration.md](docs/configuration.md),
   [benchmarks.md](docs/benchmarks.md),
   [validation.md](docs/validation.md),
+  [tmux-design.md](docs/tmux-design.md) (opening conversations),
   [memory-browser-plan.md](docs/memory-browser-plan.md), and
   [web-interface-plan.md](docs/web-interface-plan.md) (a deferred
   proposal, not implemented).
@@ -64,8 +70,8 @@ agent logs to be interesting; the tests need neither.
 ## Rules that aren't obvious from the code
 
 - **Source logs and memory files are never modified.** Adapters are
-  read-only, always. Trailmark writes only its own config and derived
-  index (see [docs/configuration.md](docs/configuration.md)).
+  read-only, always. Trailmark writes only its own config, derived
+  index and launch files (see [docs/configuration.md](docs/configuration.md)).
 - **Everything stays on-device.** No network features. Source text is
   stripped of terminal control and escape sequences before rendering
   (`sanitizeText` in `internal/tui/sanitize.go`, or `oneLine` there
@@ -76,8 +82,15 @@ agent logs to be interesting; the tests need neither.
   tests or tapes at them. Demo data is fictional, generated in an
   isolated temporary workspace ([tapes/README.md](tapes/README.md)).
 - **The launch surface stays minimal.** `trailmark`, `--help`, and
-  `--version`; everything else is a TUI operation. Trailmark prepares
-  and copies continuation commands — it does not launch agents.
+  `--version`; everything else is a TUI operation. The hidden argument
+  in `internal/launch` is for Trailmark's own second copy, not for users.
+- **An agent starts only when the user confirms it on the sheet**, from
+  the same arguments as the command shown there, and without a shell.
+  Folder names and session IDs come from logs: never put them where
+  tmux or a shell expands them ([docs/tmux-design.md](docs/tmux-design.md)
+  §10). Only `tmux` itself is run, never a wrapper around it.
+- **Tests never reach the user's tmux server or harnesses.** Use
+  `tmuxtest` and fake programs in a temporary folder.
 - **The docs are the contract.** Read the relevant parts of
   [PRD.md](PRD.md), [UX.md](UX.md), and
   [docs/providers.md](docs/providers.md) before changing behaviour,

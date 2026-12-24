@@ -345,3 +345,27 @@ configuration guidance, and benchmarks distinguish the historical cold
 scan's CPU time from a wall-clock estimate; scope limits reduce included
 work but do not improve per-file throughput. The README demo fixture now
 sets All history explicitly so its existing recording flow remains valid.
+
+## Opening conversations (2026-12-24)
+
+Tests run the built program in private tmux servers, with fictional
+sessions and programs that stand in for the harnesses: opening in the
+same terminal, in tmux from outside, and in tmux from inside, each time
+until the agent ends and the same session is selected again.
+
+```bash
+go test ./cmd/trailmark ./internal/launch ./internal/tmux/...
+```
+
+The same was tried by hand on Linux with tmux 3.6, with the same
+stand-ins:
+
+| Situation | Result |
+| --- | --- |
+| tmux, Trailmark outside it | Opened in a new session named after the project. Ctrl+C reached only the agent. After detaching, Resume said that the conversation was open, and Enter went to it. |
+| The agent fails | Its message and "The agent ended with status 3. Press Enter to close." stayed until Enter; then Trailmark was back. |
+| No tmux on the PATH | The sheet offered only this terminal, and did not mention tmux. |
+| Trailmark inside byobu, as one example of a wrapper | Opened in a new session, which kept the wrapper's status bar, and came back when the agent ended. |
+
+**Not tried:** the real harnesses in every version, tmux versions between
+3.2 and 3.6, and macOS by hand (its tests run in CI).

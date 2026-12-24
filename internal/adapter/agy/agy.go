@@ -56,7 +56,7 @@ func (Adapter) Capability() model.Capability {
 		ResumeTemplate: "agy --resume {id}",
 		ForkSupported:  false,
 		CleanTemplate:  "agy",
-		Notes:          "Run in the recorded cwd. Resume and clean templates verified against local agy --help; native CLI fork is unavailable. Never executed by Trailmark.",
+		Notes:          "Run in the recorded cwd. Resume and clean templates verified against local agy --help; native CLI fork is unavailable.",
 	}
 }
 

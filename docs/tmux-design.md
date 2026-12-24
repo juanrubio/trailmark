@@ -1,7 +1,8 @@
 # Design: open sessions from Trailmark, with or without tmux
 
-**Status: proposed on 2026-12-24, not implemented.** Written against
-version 0.8.0.
+**Status: implemented on 2026-12-24**, both steps of section 12. Written
+against version 0.8.0. How it behaves today is in [UX.md](../UX.md) and
+[configuration.md](configuration.md#opening-conversations).
 
 ## 1. Intent
 
@@ -14,9 +15,9 @@ A common habit is one tmux session per project, named after its folder.
 The design follows it: opening a conversation creates or joins that
 session.
 
-This reverses a product rule. `AGENTS.md`, `PRD.md`, `UX.md`, `MRD.md`,
-`README.md` and `docs/providers.md` say Trailmark never launches agents,
-and call launching a later decision. This document is that decision.
+This reversed a product rule. `AGENTS.md`, `PRD.md`, `UX.md`, `MRD.md`,
+`README.md` and `docs/providers.md` said Trailmark never launches agents,
+and called launching a later decision. This document is that decision.
 
 ## 2. Goals
 
@@ -378,6 +379,8 @@ Folder names and session IDs come from log files, so they are untrusted.
     folder instead; sessions and windows then get the exact path.
     Doubling the `#` is not enough: `x##[b` stays as it is.
   - In session names, replace `#` and `;` with `_`, like `.` and `:`.
+    Windows are named after the harness (`claude`, `codex`, `agy`), never
+    after anything from a log.
   - Pass the supervisor and its launch file as separate arguments. tmux
     then runs it directly and expands nothing in them (tested).
   - tmux reads an argument ending in `;` as the end of a command. Write

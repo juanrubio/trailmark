@@ -168,6 +168,10 @@ func TestOpenOutsideTmux(t *testing.T) {
 	if sessions := srv.Run("list-sessions", "-F", "#{session_name} #{session_windows}"); !strings.Contains(sessions, "harbor 2") || strings.Contains(sessions, "harbor-2") {
 		t.Errorf("sessions %q, want harbor with 2 windows", sessions)
 	}
+	// Not "trailmark", which is what tmux would call its supervisor.
+	if names := srv.Run("list-windows", "-t", "harbor:", "-F", "#{window_name} #{automatic-rename}"); names != "codex 0\ncodex 0" {
+		t.Errorf("windows %q, want them named after the harness", names)
+	}
 }
 
 func TestOpenInsideTmux(t *testing.T) {

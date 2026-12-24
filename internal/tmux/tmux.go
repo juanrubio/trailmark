@@ -317,17 +317,18 @@ func windowFrom(rows [][]string, err error) (Window, error) {
 }
 
 // Create creates a session with one window running a program, and does
-// not show it. args needs two entries or more: tmux gives a single one
-// to a shell.
-func (t Tmux) Create(ctx context.Context, name, dir string, width, height int, args []string) (Window, error) {
-	options := []string{"-d", "-P", "-s", name, "-x", strconv.Itoa(width), "-y", strconv.Itoa(height), "--"}
+// not show it. tmux expands formats in the window's name, so that must
+// not come from a log. args needs two entries or more: tmux gives a
+// single one to a shell.
+func (t Tmux) Create(ctx context.Context, name, window, dir string, width, height int, args []string) (Window, error) {
+	options := []string{"-d", "-P", "-s", name, "-n", window, "-x", strconv.Itoa(width), "-y", strconv.Itoa(height), "--"}
 	return windowFrom(t.ask(ctx, dir, windowFields, "new-session", append(options, args...)...))
 }
 
 // AddWindow adds a window running a program to a session, and does not
 // show it.
-func (t Tmux) AddWindow(ctx context.Context, sessionID, dir string, args []string) (Window, error) {
-	options := []string{"-d", "-P", "-t", sessionID + ":", "--"}
+func (t Tmux) AddWindow(ctx context.Context, sessionID, window, dir string, args []string) (Window, error) {
+	options := []string{"-d", "-P", "-t", sessionID + ":", "-n", window, "--"}
 	return windowFrom(t.ask(ctx, dir, windowFields, "new-window", append(options, args...)...))
 }
 
