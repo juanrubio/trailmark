@@ -101,6 +101,8 @@ func TestQueryTextCannotBecomeSearchSyntax(t *testing.T) {
 	}
 }
 
+func unchanged(s string) string { return s }
+
 func bracketed(marked string) string {
 	return strings.NewReplacer(MatchStart, "[", MatchEnd, "]").Replace(marked)
 }
@@ -114,7 +116,7 @@ func TestMarksShowWhatMatched(t *testing.T) {
 		"cafe":          {7: "[Café] menu"},
 		"zzz":           {},
 	} {
-		marked, err := ix.MarkMatches(ctx, "/logs/a", query, 1, len(prefixTexts))
+		marked, err := ix.MarkMatches(ctx, "/logs/a", query, 1, len(prefixTexts), unchanged)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +128,7 @@ func TestMarksShowWhatMatched(t *testing.T) {
 			t.Errorf("%q marks = %v, want %v", query, got, want)
 		}
 	}
-	if marked, err := ix.MarkMatches(ctx, "/logs/a", "deploy", 2, 8); err != nil || len(marked) != 0 {
+	if marked, err := ix.MarkMatches(ctx, "/logs/a", "deploy", 2, 8, unchanged); err != nil || len(marked) != 0 {
 		t.Errorf("outside the range: %v, %v", marked, err)
 	}
 	groups, err := ix.SearchContentScoped(ctx, "deploy", []string{"/logs/a"}, 5)
@@ -155,5 +157,23 @@ func TestInSessionSearchStaysInItsSession(t *testing.T) {
 		if err != nil || fmt.Sprint(seqs) != want {
 			t.Errorf("%s = %v %v, want %s", path, seqs, err, want)
 		}
+	}
+}
+
+// Marks must go into the text as displayed: a marker inside an escape
+// sequence would change what sanitizing removes.
+func TestMarksApplyToTheCleanedText(t *testing.T) {
+	ix := openInternal(t, filepath.Join(t.TempDir(), "index.db"))
+	ctx := context.Background()
+	if err := ix.Upsert(ctx, textSession("/logs/a", "\x1b[31mred\x1b[0m 31 files"), 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	clean := strings.NewReplacer("\x1b[31m", "", "\x1b[0m", "").Replace
+	marked, err := ix.MarkMatches(ctx, "/logs/a", "31", 1, 1, clean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bracketed(marked[1]); got != "red [31] files" {
+		t.Errorf("marked = %q", got)
 	}
 }

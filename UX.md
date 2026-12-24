@@ -191,7 +191,7 @@ The first release prepares commands only. Labels must not suggest that an agent 
 
 For unsupported forks, keep the choice visible but label it unavailable with the reason. Do not pretend a fresh session with pasted text is a native fork. For a missing directory, show the recorded path and disable command preparation; never silently use Trailmark's launch directory. The UI must not create directories or rewrite native sessions.
 
-Selected-context copying is available as a separate supporting action. It includes provider, session identity, and passage provenance and shows what will be copied. Copied context and memory text has terminal control and escape sequences removed, keeping newlines and tabs, so the preview and the clipboard agree. A directory path is copied exactly; one containing control characters is not copied, and the menu says why. A clean-session action does not insert that content automatically.
+Selected-context copying is available as a separate supporting action. It includes provider, session identity, and passage provenance and shows what will be copied. Copied context and memory text has terminal control and escape sequences removed, keeping newlines and tabs, so the preview and the clipboard agree. A directory path is copied exactly; one containing control or bidirectional characters is not copied, and the menu says why. A clean-session action does not insert that content automatically.
 
 ## 6. Navigation and keyboard contract
 

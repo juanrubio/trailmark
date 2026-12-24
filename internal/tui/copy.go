@@ -3,10 +3,10 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/juanrubio/trailmark/internal/continuation"
 	"github.com/juanrubio/trailmark/internal/index"
 )
 
@@ -147,9 +147,9 @@ func contextItem(label, payload string) copyItem {
 
 // directoryItem copies a path exactly or not at all.
 func directoryItem(dir string) copyItem {
-	if strings.ContainsFunc(dir, unicode.IsControl) {
+	if continuation.HasUnsafeRunes(dir) {
 		return copyItem{label: "Copy directory (unavailable)",
-			reason: "Not copied: this directory path contains control characters, and removing them could name another directory."}
+			reason: "Not copied: this directory path contains control or bidirectional characters, and removing them could name another directory."}
 	}
 	return copyItem{label: "Copy directory", text: dir, available: dir != ""}
 }

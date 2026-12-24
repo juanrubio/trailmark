@@ -124,10 +124,11 @@ const (
 // MarkMatches returns, for the messages of one session between two
 // seq numbers that match the query, their text with every match
 // marked. SQLite does the marking, so highlighting agrees with the
-// search. Only those messages are tokenized again, in a throwaway
-// table: highlighting against the whole index costs seconds for a
+// search. clean turns stored text into the text on display, which
+// is what gets marked. Only those messages are tokenized again, in a
+// throwaway table: highlighting against the whole index costs seconds for a
 // short prefix, and this runs while the transcript is drawn.
-func (ix *Index) MarkMatches(ctx context.Context, sourcePath, query string, from, to int) (map[int]string, error) {
+func (ix *Index) MarkMatches(ctx context.Context, sourcePath, query string, from, to int, clean func(string) string) (map[int]string, error) {
 	match := BuildMatch(query)
 	if match == "" {
 		return nil, nil
@@ -135,6 +136,9 @@ func (ix *Index) MarkMatches(ctx context.Context, sourcePath, query string, from
 	messages, err := ix.messageTexts(ctx, sourcePath, from, to)
 	if err != nil {
 		return nil, err
+	}
+	for seq, text := range messages {
+		messages[seq] = clean(text)
 	}
 	out, err := markTexts(ctx, match, messages)
 	if err != nil {
