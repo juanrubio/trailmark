@@ -76,6 +76,9 @@ func (m *appModel) memHeader(w int) string {
 	// so the active mode is recognizable at a glance.
 	left := m.styles().modeBadge.Render(" Memories ") + " " + scope
 	right := itoa(len(st.visibleEntries())) + " memories"
+	if len(st.visibleEntries()) == 1 {
+		right = "1 memory"
+	}
 	line := left
 	if lipgloss.Width(left)+lipgloss.Width(right)+2 <= w {
 		line = left + strings.Repeat(" ", w-lipgloss.Width(left)-lipgloss.Width(right)) + right
