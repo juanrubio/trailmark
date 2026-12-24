@@ -158,7 +158,7 @@ func (o *systemOpener) open(ctx context.Context, r openRequest, shown openCheck,
 		if err != nil {
 			return openResult{err: err}
 		}
-		return openResult{run: launch.DirectCommand(o.self, file), launch: file}
+		return openResult{run: launch.DirectCommand(o.self, file), launch: file, failed: "The conversation could not be opened here"}
 	}
 	return o.openInTmux(ctx, r, record, now, place)
 }
@@ -200,7 +200,7 @@ func (o *systemOpener) openInTmux(ctx context.Context, r openRequest, record lau
 func (o *systemOpener) goTo(ctx context.Context, place tmuxPlace, window tmux.Window, session string) openResult {
 	unseen := fmt.Sprintf("The conversation is open in tmux session %q, but it could not be shown here", session)
 	if !place.inside {
-		return openResult{run: &attachCommand{cmd: place.Attach(window), unseen: unseen}}
+		return openResult{run: &attachCommand{cmd: place.Attach(window)}, failed: unseen}
 	}
 	if place.client.Name == "" {
 		return openResult{notice: unseen + "."}
@@ -250,8 +250,7 @@ func (o *systemOpener) homes() []continuation.EnvChange {
 // attachCommand shows a tmux window in this terminal until the user
 // detaches. It is a tea.ExecCommand.
 type attachCommand struct {
-	cmd    *exec.Cmd
-	unseen string // what to say if tmux cannot show it
+	cmd *exec.Cmd
 }
 
 // tmux needs the terminal itself, as an agent does.
@@ -272,7 +271,7 @@ func (a *attachCommand) Run() error {
 	}
 	err := a.cmd.Run()
 	if said := strings.TrimSpace(message.String()); err != nil && said != "" {
-		return fmt.Errorf("%s: %s", a.unseen, said)
+		return errors.New(said)
 	}
 	// tmux also fails when its server ends while it is shown.
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {

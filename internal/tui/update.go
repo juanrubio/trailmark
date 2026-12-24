@@ -94,6 +94,12 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.onOpenChecked(msg)
 	case openedMsg:
 		return m, m.onOpened(msg)
+	case terminalBackMsg:
+		return m, m.onTerminalBack(msg)
+	case launchTickMsg:
+		return m, m.onLaunchTick()
+	case launchStatesMsg:
+		return m, m.onLaunchStates(msg)
 	case copyDoneMsg:
 		return m, m.finishCopy(msg)
 	case cacheClearedMsg:
@@ -173,11 +179,19 @@ func (m *appModel) onScanDone(msg scanDoneMsg) {
 		m.adoptFirstSessions(msg.sessions)
 		return
 	}
+	returned := msg.id != 0 && msg.id == m.returning.scanID && !refreshRequested
+	if returned {
+		m.returning.scanID = 0
+		defer m.keepWindow()()
+	}
 	m.removeAbsentSessions(msg.sessions)
 	m.refreshScannedDetail()
 	m.takeScanned(msg.sessions)
-	if refreshRequested {
+	switch {
+	case refreshRequested:
 		m.finishRefresh()
+	case returned:
+		m.finishReturn()
 	}
 }
 
@@ -599,7 +613,7 @@ func (m *appModel) applySessions(sessions []index.SessionRow) {
 	m.clampSelection()
 	m.refreshDetail()
 	if found {
-		m.notice = "Showing the latest session ordering."
+		m.notice = latestShown
 	}
 }
 
