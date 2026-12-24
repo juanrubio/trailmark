@@ -210,15 +210,15 @@ func TestCapabilityAndContinuation(t *testing.T) {
 		t.Fatalf("unexpected capability: %+v", cap)
 	}
 	dir := t.TempDir()
-	res := continuation.Prepare(continuation.Resume, cap, model.ProviderAgy, "conv-123", dir, "Test")
+	res := continuation.Prepare(continuation.Request{Action: continuation.Resume, Capability: cap, Provider: model.ProviderAgy, SessionID: "conv-123", CWD: dir})
 	if !res.Available || !strings.HasSuffix(res.Command, " && agy --resume conv-123") {
 		t.Errorf("resume = %+v", res)
 	}
-	fork := continuation.Prepare(continuation.Fork, cap, model.ProviderAgy, "conv-123", dir, "Test")
+	fork := continuation.Prepare(continuation.Request{Action: continuation.Fork, Capability: cap, Provider: model.ProviderAgy, SessionID: "conv-123", CWD: dir})
 	if fork.Available || fork.Command != "" || !strings.Contains(fork.Reason, "Fork unavailable") {
 		t.Errorf("fork should be unavailable: %+v", fork)
 	}
-	clean := continuation.Prepare(continuation.Clean, cap, model.ProviderAgy, "conv-123", dir, "Test")
+	clean := continuation.Prepare(continuation.Request{Action: continuation.Clean, Capability: cap, Provider: model.ProviderAgy, SessionID: "conv-123", CWD: dir})
 	if !clean.Available || !strings.HasSuffix(clean.Command, " && agy") {
 		t.Errorf("clean = %+v", clean)
 	}

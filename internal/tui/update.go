@@ -873,11 +873,14 @@ func (m *appModel) openSheet(action continuation.Action) {
 		return
 	}
 	capability := m.deps.caps[c.row.Provider]
-	env, rootHome := continuation.HomeEnv(action, c.row.Provider, c.row.Store, m.configuredRoots())
-	prepared := continuation.Prepare(action, capability, c.row.Provider, c.row.ID, c.row.CWD, c.row.Purpose, env)
+	home := continuation.HomeEnv(action, c.row.Provider, c.row.Store, m.configuredRoots())
+	prepared := continuation.Prepare(continuation.Request{
+		Action: action, Capability: capability, Provider: c.row.Provider,
+		SessionID: c.row.ID, CWD: c.row.CWD, Purpose: c.row.Purpose, Home: home,
+	})
 	prepared = continuation.RestrictSubagent(prepared, c.row.ParentID)
 	if prepared.Available {
-		prepared.ConfigHome = rootHome
+		prepared.ConfigHome = home.ConfigHome
 	}
 	m.sheet = &prepared
 	m.sheetState = ""

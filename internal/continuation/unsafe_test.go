@@ -27,14 +27,14 @@ func TestPrepareRefusesControlCharacters(t *testing.T) {
 		{"session ID", bad, "/work/x", "", "session ID"},
 		{"directory", "id-1", "/work/" + bad, "", "working directory"},
 		{"missing directory", "id-1", "/gone\u202e", "", "working directory"},
-		{"provider home", "id-1", "/work/x", "CODEX_HOME=" + continuation.ShellQuote("/home/"+bad), "provider home"},
+		{"provider home", "id-1", "/work/x", "/home/" + bad, "provider home"},
 	}
 	exists := continuation.DirExists
 	t.Cleanup(func() { continuation.DirExists = exists })
 	continuation.DirExists = func(path string) bool { return !strings.HasPrefix(path, "/gone") }
 	for _, tc := range cases {
 		for _, action := range []continuation.Action{continuation.Resume, continuation.Fork, continuation.Clean} {
-			p := continuation.Prepare(action, capCodex, model.ProviderCodex, tc.id, tc.cwd, "Task", tc.env)
+			p := prepare(action, capCodex, model.ProviderCodex, tc.id, tc.cwd, continuation.EnvChange{Name: "CODEX_HOME", Value: tc.env})
 			if p.Available || p.Command != "" || !strings.Contains(p.Reason, tc.value) {
 				t.Errorf("%s (%s): available=%v command=%q reason=%q", tc.name, action, p.Available, p.Command, p.Reason)
 			}
@@ -44,7 +44,7 @@ func TestPrepareRefusesControlCharacters(t *testing.T) {
 		}
 	}
 	for _, action := range []continuation.Action{continuation.Resume, continuation.Fork, continuation.Clean} {
-		p := continuation.Prepare(action, capCodex, model.ProviderCodex, "sesión 'uno'", `/trabajo/año "nuevo"/it's`, "Task", "CODEX_HOME='/casa/año'")
+		p := prepare(action, capCodex, model.ProviderCodex, "sesión 'uno'", `/trabajo/año "nuevo"/it's`, continuation.EnvChange{Name: "CODEX_HOME", Value: "/casa/año"})
 		if !p.Available {
 			t.Errorf("%s: ordinary non-ASCII values refused: %s", action, p.Reason)
 		}
