@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/juanrubio/trailmark/internal/index"
 	"github.com/juanrubio/trailmark/internal/model"
@@ -419,8 +420,9 @@ func (m *appModel) viewSearch(w, h int) string {
 			case "tool_call":
 				kind = "tool call"
 			}
-			snippet := renderSnippet(hit.Snippet, m.styles().match)
-			lines = append(lines, "  "+markerFor(entryIdx == st.cursor)+m.styles().muted.Render(kind+"  ")+truncate(snippet, max(1, w-lipgloss.Width(kind)-6)))
+			room := max(1, w-lipgloss.Width(kind)-6)
+			snippet := renderSnippet(aroundMatch(hit.Snippet, room), m.styles().match)
+			lines = append(lines, "  "+markerFor(entryIdx == st.cursor)+m.styles().muted.Render(kind+"  ")+truncate(snippet, room))
 			entryIdx++
 		}
 		lines = append(lines, "", m.rule(w))
@@ -433,6 +435,45 @@ func (m *appModel) viewSearch(w, h int) string {
 	}
 	body := windowLines(lines, cursorLine, bodyH)
 	return lipgloss.JoinVertical(lipgloss.Left, header, fitPane(body, w, bodyH), footer)
+}
+
+// wrapHints lays key hints out on as many lines as width needs.
+func (m *appModel) wrapHints(width int, pairs ...string) []string {
+	var lines []string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		hint := m.shortcutHints("", pairs[i], pairs[i+1])
+		if n := len(lines); n > 0 && lipgloss.Width(lines[n-1])+2+lipgloss.Width(hint) <= width {
+			lines[n-1] += "  " + hint
+		} else {
+			lines = append(lines, hint)
+		}
+	}
+	return lines
+}
+
+// aroundMatch drops the start of a snippet when its first match would
+// not fit in width, keeping some of the text that leads to it.
+func aroundMatch(snippet string, width int) string {
+	snippet = oneLine(snippet)
+	before, rest, found := strings.Cut(snippet, index.MatchStart)
+	if !found {
+		return snippet
+	}
+	before = strings.ReplaceAll(before, index.MatchEnd, "")
+	match, _, _ := strings.Cut(rest, index.MatchEnd)
+	room := width - lipgloss.Width(match) - 2 // the brackets
+	if lipgloss.Width(before) <= room {
+		return snippet
+	}
+	// A third of the width leads up to the match, after the ellipsis.
+	keep := max(0, min(room-1, width/3))
+	drop := lipgloss.Width(before) - keep
+	tail := ansi.TruncateLeft(before, drop, "")
+	for lipgloss.Width(tail) > keep { // a wide character straddled the cut
+		drop++
+		tail = ansi.TruncateLeft(before, drop, "")
+	}
+	return "…" + tail + index.MatchStart + rest
 }
 
 // searchTitle names the view and, when results were left out, how
@@ -466,7 +507,8 @@ func (m *appModel) searchFooter(st *searchState) string {
 	if st.editing {
 		return m.styles().path.Render("Type to edit · ") + m.shortcutHints(" · ", "Enter", "Search", "Esc", "Back")
 	}
-	lines := []string{m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "a", "All time", "P", "All projects", "H", "All harnesses", "Esc", "Back")}
+	w, _, _, _ := m.viewport()
+	lines := m.wrapHints(w, "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "a", "All time", "P", "All projects", "H", "All harnesses", "Esc", "Back")
 	if st.status != "" {
 		lines = append([]string{m.styles().path.Render(st.status)}, lines...)
 	}
