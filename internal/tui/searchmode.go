@@ -33,6 +33,12 @@ type searchState struct {
 	savedProject string
 	savedHarness model.Provider
 	savedSel     int
+	savedFilter  string
+	// peeking means the overview of a matched session is shown over
+	// the results, with these to put back when it closes.
+	peeking    bool
+	peekFocus  focusPane
+	peekedOpen bool
 }
 
 // searchDoneMsg carries one finished content search.
@@ -92,6 +98,7 @@ func (m *appModel) openSearch() {
 		savedProject: m.project,
 		savedHarness: m.harness,
 		savedSel:     m.sel,
+		savedFilter:  m.filterText,
 	}
 }
 
@@ -101,6 +108,7 @@ func (m *appModel) closeSearch() {
 	if m.search == nil {
 		return
 	}
+	m.closePeek()
 	m.search.stop() // first, so nothing below waits on it
 	m.windowDays = m.search.savedWindow
 	m.project = m.search.savedProject
@@ -289,19 +297,7 @@ func (m *appModel) openSearchEntry() {
 	e := entries[st.cursor]
 	g := st.groups[e.group]
 	if e.hit < 0 {
-		// Metadata match: restore the home scope, open the session
-		// overview, and name the matching field.
-		m.closeSearch()
-		if !m.selectSession(g.row.SourcePath) {
-			m.notice = "Matched in " + g.field + ", but the session is hidden by the active text filter."
-			return
-		}
-		m.notice = "Matched in " + g.field + ": " + purposeOrUnavailable(g.row)
-		if m.isWide() {
-			m.focus = focusOverview
-		} else {
-			m.overviewOpen = true
-		}
+		m.openPeek(g)
 		return
 	}
 	hit := g.hits[e.hit]
@@ -310,6 +306,45 @@ func (m *appModel) openSearchEntry() {
 	// other matches can be stepped through.
 	m.transcript.query = st.query
 	m.runTranscriptSearch(m.transcript)
+}
+
+// openPeek shows the overview of a session matched by its metadata,
+// keeping the results underneath. The search scope, which found the
+// session, stays in force; only the list filter could still hide it.
+func (m *appModel) openPeek(g searchGroup) {
+	st := m.search
+	m.filterText = ""
+	m.invalidateCards()
+	if !m.selectSession(g.row.SourcePath) {
+		m.filterText = st.savedFilter
+		m.invalidateCards()
+		return
+	}
+	st.peeking, st.peekFocus, st.peekedOpen = true, m.focus, m.overviewOpen
+	m.focus, m.overviewOpen, m.overviewScroll = focusOverview, true, 0
+	m.notice = "Matched in " + g.field + ": " + purposeOrUnavailable(g.row)
+}
+
+func (m *appModel) peeking() bool { return m.search != nil && m.search.peeking }
+
+// closePeek returns from such an overview to the results.
+func (m *appModel) closePeek() {
+	if !m.peeking() {
+		return
+	}
+	st := m.search
+	st.peeking = false
+	m.focus, m.overviewOpen = st.peekFocus, st.peekedOpen
+	m.filterText = st.savedFilter
+	m.invalidateCards()
+	m.overviewFind = overviewFindState{}
+	m.notice = ""
+}
+
+// leavesPeek reports whether an overview key means going back to the
+// results.
+func (m *appModel) leavesPeek(s string) bool {
+	return m.peeking() && !m.overviewFind.editing && (s == "esc" || s == "q" || s == "s")
 }
 
 // selectSession moves home selection to a session, expanding its

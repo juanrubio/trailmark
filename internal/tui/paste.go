@@ -48,7 +48,7 @@ func (m *appModel) insertText(text string) {
 		if m.transcript.searching {
 			m.transcript.query += text
 		}
-	case m.search != nil:
+	case m.search != nil && !m.search.peeking:
 		if m.search.editing {
 			m.search.query += text
 		}
