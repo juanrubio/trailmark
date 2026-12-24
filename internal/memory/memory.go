@@ -70,7 +70,7 @@ func dropNestedRoots(roots []Root) []Root {
 				stores, _, err := claudeStores(otherEff)
 				if err == nil {
 					for _, store := range stores {
-						if eff == store.memDir || strings.HasPrefix(eff, store.memDir+string(filepath.Separator)) {
+						if eff == store.memDir || (strings.HasPrefix(eff, store.memDir+string(filepath.Separator)) && store.covers(eff)) {
 							nested = true
 							break
 						}
@@ -330,7 +330,7 @@ func withinRoot(root, target string) bool {
 // The returned error is the first traversal failure, if any; files
 // collected before it are still returned so callers can surface
 // incomplete coverage instead of silently dropping results.
-func collectMarkdown(dir, root string, accept func(path string) bool) (files, outside, links []string, err error) {
+func collectMarkdown(dir, root string, accept, prune func(path string) bool) (files, outside, links []string, err error) {
 	var firstErr error
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -344,7 +344,7 @@ func collectMarkdown(dir, root string, accept func(path string) bool) (files, ou
 		}
 		if path != dir && d.IsDir() {
 			name := d.Name()
-			if strings.HasPrefix(name, ".") {
+			if strings.HasPrefix(name, ".") || (prune != nil && prune(path)) {
 				return filepath.SkipDir
 			}
 			return nil

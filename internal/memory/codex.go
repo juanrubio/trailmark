@@ -74,7 +74,7 @@ func loadCodex(ctx context.Context, cat *Catalog, root string, opts Options) (st
 	}
 	files, outside, links, err := collectMarkdown(memDir, memDir, func(p string) bool {
 		return classifyCodex(memDir, p) != kindSkip
-	})
+	}, nil)
 	note := ""
 	if err != nil {
 		note = err.Error()
@@ -256,8 +256,8 @@ func parseRecordedAt(v string) *time.Time {
 }
 
 // rawThreadRe is the heading that opens a thread in raw_memories.md:
-// "Thread", the backticked ID, and nothing else. Other headings belong to the thread
-// they are in, so that they share its project.
+// "Thread", the backticked ID, and nothing else. Other headings
+// belong to the thread they are in, so that they share its project.
 var rawThreadRe = regexp.MustCompile("(?i)^thread\\s+`[^`\\s]+`$")
 
 var backtickRe = regexp.MustCompile("`([^`]+)`")

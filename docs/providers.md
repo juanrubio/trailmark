@@ -176,6 +176,11 @@ written, and no git command is run against a memory store.
   Symlinked folders below), and a file
   symlink whose target escapes the approved root is reported as
   outside-root and never read.
+  A projects root with no project `memory/` folder that holds Markdown
+  notes directly is read as a notes directory of its own. Its immediate
+  subfolders that are Claude project folders (the name starts with `-`,
+  or the folder directly contains a `.jsonl` file) are not walked, and a
+  file link into one is not followed; other subfolders are read.
 - **`MEMORY.md`** is the *index* category: one whole-document entry.
   Markdown links to sibling notes resolve to those notes' entries;
   missing targets stay unresolved and URLs stay external text.
