@@ -1,7 +1,7 @@
 // Package continuation prepares native continuation commands for a
-// selected session. Preparing and copying are the only operations:
-// nothing in this package executes a prepared command, creates a
-// directory, or modifies a source log.
+// selected session, to be shown, copied or opened. Nothing in this
+// package executes a prepared command, creates a directory, or
+// modifies a source log.
 package continuation
 
 import (
@@ -32,14 +32,64 @@ type Prepared struct {
 	Command   string // empty when Available is false
 	Available bool
 	Reason    string // why the command cannot be prepared
-	TargetDir string // recorded cwd, exactly as stored
-	Purpose   string
-	Provider  model.Provider
-	SessionID string
-	DirExists bool
+	// Args, Env and TargetDir are what Command says to a shell: the
+	// program and its arguments, what changes in its environment, and
+	// where it runs. An agent is started from these, never by a shell.
+	Args []string
+	Env  []EnvChange
+	// OpenReason is why Trailmark will not start this command itself.
+	// It can still be copied.
+	OpenReason string
+	TargetDir  string // recorded cwd, exactly as stored
+	Purpose    string
+	Provider   model.Provider
+	SessionID  string
+	DirExists  bool
 	// ConfigHome is a provider home named only by a configured root,
 	// whose settings the command will load.
 	ConfigHome string
+}
+
+// EnvChange sets one environment variable for an agent, or clears it.
+type EnvChange struct {
+	Name  string `json:"name"`
+	Value string `json:"value,omitempty"`
+	Unset bool   `json:"unset,omitempty"`
+}
+
+// Shell is the command prefix making the change, or "" for none.
+func (e EnvChange) Shell() string {
+	switch {
+	case e.Name == "":
+		return ""
+	case e.Unset:
+		// env -u is not in POSIX, but GNU, BSD and macOS env all have it.
+		return "env -u " + e.Name
+	}
+	return e.Name + "=" + ShellQuote(e.Value)
+}
+
+// Home is the provider home a command will use.
+type Home struct {
+	Env EnvChange // zero when the command needs none
+	// ConfigHome is the home's path when only a configured root vouches
+	// for it, so the caller can say whose settings the command will use.
+	ConfigHome string
+	// Known reports that the session's store belongs to that home. A
+	// store that names no home may hold a copy of the conversation.
+	Known bool
+}
+
+// Request is what a command is prepared from.
+type Request struct {
+	Action     Action
+	Capability model.Capability
+	Provider   model.Provider
+	SessionID  string
+	CWD        string
+	Purpose    string
+	Home       Home
+	Options    []string // the user's own arguments for this harness
 }
 
 // DirExists reports whether a directory currently exists. It is a
@@ -51,14 +101,14 @@ var DirExists = func(path string) bool {
 
 // Prepare builds the sheet content for one action and session. The
 // target directory is always the session's recorded cwd; no other
-// directory is ever substituted. env holds command prefixes, as returned
-// by HomeEnv, that set up the native command's environment.
-func Prepare(action Action, cap model.Capability, provider model.Provider, sessionID, cwd, purpose string, env ...string) Prepared {
+// directory is ever substituted.
+func Prepare(r Request) Prepared {
+	action, cap, sessionID, cwd := r.Action, r.Capability, r.SessionID, r.CWD
 	p := Prepared{
 		Action:    action,
 		TargetDir: cwd,
-		Purpose:   purpose,
-		Provider:  provider,
+		Purpose:   r.Purpose,
+		Provider:  r.Provider,
 		SessionID: sessionID,
 	}
 	switch action {
@@ -73,7 +123,7 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 		p.History = "Starts a new conversation with no inherited history in the same directory. Normal provider and project configuration still applies; no transcript or copied context is attached."
 	}
 	// Checked before any reason that quotes a value.
-	if value := unsafeValue(sessionID, cwd, env); value != "" {
+	if value := unsafeValue(r); value != "" {
 		p.Reason = "The " + value + " contains control or text-direction characters, so no command is prepared. Changing them would target something else."
 		return p
 	}
@@ -114,15 +164,39 @@ func Prepare(action Action, cap model.Capability, provider model.Provider, sessi
 	}
 	// Single-pass replacement: a crafted ID containing "{cwd}" must
 	// stay literal, never be re-substituted with the directory.
-	cmd := strings.NewReplacer("{id}", ShellQuote(sessionID), "{cwd}", ShellQuote(cwd)).Replace(template)
-	for _, assignment := range slices.Backward(env) {
-		if assignment != "" {
-			cmd = assignment + " " + cmd
-		}
+	values := strings.NewReplacer("{id}", sessionID, "{cwd}", cwd)
+	for _, field := range strings.Fields(template) {
+		p.Args = append(p.Args, values.Replace(field))
 	}
-	p.Command = "cd -- " + ShellQuote(cwd) + " && " + cmd
+	p.Args = append(p.Args, r.Options...)
+	command := "cd -- " + ShellQuote(cwd) + " &&"
+	if change := r.Home.Env.Shell(); change != "" {
+		p.Env = []EnvChange{r.Home.Env}
+		command += " " + change
+	}
+	for _, arg := range p.Args {
+		command += " " + quoteArg(arg)
+	}
+	p.Command = command
 	p.Available = true
+	p.OpenReason = openReason(r)
 	return p
+}
+
+// openReason says why Trailmark cannot start the command itself. A
+// shell and the system resolve ".." after a symlink differently, so
+// such a directory might not be the one the shown command names.
+func openReason(r Request) string {
+	const unsure = ", so Trailmark cannot be sure where the agent would start."
+	switch {
+	case !filepath.IsAbs(r.CWD):
+		return "The recorded directory is not an absolute path" + unsure
+	case slices.ContainsFunc(strings.Split(r.CWD, "/"), func(part string) bool { return part == "." || part == ".." }):
+		return `The recorded directory contains "." or ".."` + unsure
+	case r.Action != Clean && !r.Home.Known:
+		return "Trailmark cannot tell which provider home holds this conversation."
+	}
+	return ""
 }
 
 // HasUnsafeRunes reports whether s holds a control character (C0, DEL
@@ -136,21 +210,22 @@ func HasUnsafeRunes(s string) bool {
 }
 
 // unsafeValue names the first command input holding unsafe runes.
-func unsafeValue(sessionID, cwd string, env []string) string {
+func unsafeValue(r Request) string {
 	switch {
-	case HasUnsafeRunes(sessionID):
+	case HasUnsafeRunes(r.SessionID):
 		return "session ID"
-	case HasUnsafeRunes(cwd):
+	case HasUnsafeRunes(r.CWD):
 		return "recorded working directory"
-	case slices.ContainsFunc(env, HasUnsafeRunes):
+	case HasUnsafeRunes(r.Home.Env.Value):
 		return "provider home path"
+	case slices.ContainsFunc(r.Options, HasUnsafeRunes):
+		return "agent_options entry in Trailmark's config.json"
 	}
 	return ""
 }
 
-// HomeEnv returns the prefix a command needs to reach the provider home
-// holding a session with this store, or "" when none is needed.
-// It is needed when that home is not the provider's default, or when
+// HomeEnv returns the provider home holding a session with this store,
+// and the change a command needs to reach it. One is needed when that home is not the provider's default, or when
 // Trailmark's own environment points somewhere else.
 //
 // The native tool loads settings, hooks and MCP servers from that
@@ -159,10 +234,9 @@ func unsafeValue(sessionID, cwd string, env []string) string {
 // that is exactly <home>/sessions or <home>/projects. A store nested
 // deeper under a broader root names no home.
 //
-// rootHome is the home's path when only a configured root vouches for
-// it, so the caller can say whose configuration the command will use.
-// A clean session needs no history, so it never takes such a home.
-func HomeEnv(action Action, provider model.Provider, store string, roots []config.Root) (assignment, rootHome string) {
+// A clean session needs no history, so it never takes a home that only
+// a configured root vouches for.
+func HomeEnv(action Action, provider model.Provider, store string, roots []config.Root) Home {
 	var variable, dotDir, subDir string
 	sessions := store
 	switch provider {
@@ -172,11 +246,14 @@ func HomeEnv(action Action, provider model.Provider, store string, roots []confi
 		variable, dotDir, subDir = "CLAUDE_CONFIG_DIR", ".claude", "projects"
 		sessions = filepath.Dir(store)
 	default:
-		return "", ""
+		// No variable moves this home, so only its default can be used.
+		return Home{Known: store != "" && slices.ContainsFunc(config.DefaultRootCandidates(), func(r config.Root) bool {
+			return r.Provider == provider && config.Canonical(r.Path) == config.Canonical(store)
+		})}
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil || store == "" {
-		return "", ""
+		return Home{}
 	}
 	defaultHome := filepath.Join(userHome, dotDir)
 	current := os.Getenv(variable)
@@ -201,26 +278,26 @@ func HomeEnv(action Action, provider model.Provider, store string, roots []confi
 		}
 	}
 	if home == "" {
-		return "", ""
+		return Home{}
 	}
 	if home, err = filepath.Abs(home); err != nil {
-		return "", ""
+		return Home{}
 	}
 	canon := config.Canonical(home)
 	if canon == config.Canonical(defaultHome) && (current == "" || config.Canonical(current) == canon) {
-		return "", ""
+		return Home{Known: true}
 	}
 	// Claude Code keeps its state in ~/.claude.json only while the
 	// variable is unset: naming ~/.claude would move it inside that
-	// directory, so the variable is cleared instead. env -u is not in
-	// POSIX, but GNU, BSD and macOS env all have it.
+	// directory, so the variable is cleared instead.
 	if provider == model.ProviderClaudeCode && canon == config.Canonical(defaultHome) {
-		return "env -u " + variable, ""
+		return Home{Env: EnvChange{Name: variable, Unset: true}, Known: true}
 	}
+	found := Home{Env: EnvChange{Name: variable, Value: home}, Known: true}
 	if fromRoot {
-		rootHome = home
+		found.ConfigHome = home
 	}
-	return variable + "=" + ShellQuote(home), rootHome
+	return found
 }
 
 // RestrictSubagent withdraws Resume and Fork from a Claude Code
@@ -230,9 +307,18 @@ func RestrictSubagent(p Prepared, parentID string) Prepared {
 	if p.Provider != model.ProviderClaudeCode || parentID == "" || p.Action == Clean {
 		return p
 	}
-	p.Available, p.Command = false, ""
+	p.Available, p.Command, p.Args, p.Env, p.OpenReason = false, "", nil, nil, ""
 	p.Reason = "A subagent run has no session of its own to resume or fork. Open the parent session and use Resume or Fork there."
 	return p
+}
+
+// quoteArg is ShellQuote for an argument that may be an option, which
+// reads better without quotes when it needs none.
+func quoteArg(s string) string {
+	if name, ok := strings.CutPrefix(s, "-"); ok && name != "" && ShellQuote("x"+name) == "x"+name {
+		return s
+	}
+	return ShellQuote(s)
 }
 
 // ShellQuote quotes one argument for a POSIX shell command line.

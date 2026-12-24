@@ -64,9 +64,9 @@ func TestHomeEnv(t *testing.T) {
 			if action == continuation.Clean {
 				want, wantRoot = tc.clean, ""
 			}
-			got, gotRoot := continuation.HomeEnv(action, tc.provider, tc.store, tc.roots)
-			if got != want || gotRoot != wantRoot {
-				t.Errorf("%s (%s): HomeEnv = %q, %q, want %q, %q", tc.name, action, got, gotRoot, want, wantRoot)
+			got := continuation.HomeEnv(action, tc.provider, tc.store, tc.roots)
+			if got.Env.Shell() != want || got.ConfigHome != wantRoot {
+				t.Errorf("%s (%s): HomeEnv = %q, %q, want %q, %q", tc.name, action, got.Env.Shell(), got.ConfigHome, want, wantRoot)
 			}
 		}
 	}
@@ -99,26 +99,26 @@ func TestHomeEnvComparesResolvedPaths(t *testing.T) {
 	}
 
 	t.Setenv("CODEX_HOME", "")
-	if got, _ := continuation.HomeEnv(continuation.Resume, model.ProviderCodex, resolved(disk), nil); got != "" {
-		t.Errorf("default home: HomeEnv = %q, want none", got)
+	if got := continuation.HomeEnv(continuation.Resume, model.ProviderCodex, resolved(disk), nil); got.Env.Shell() != "" || !got.Known {
+		t.Errorf("default home: HomeEnv = %+v, want nothing to set", got)
 	}
 	t.Setenv("CODEX_HOME", link)
 	store := resolved(filepath.Join(real, "sessions"))
 	want := "CODEX_HOME=" + continuation.ShellQuote(link)
-	if got, rootHome := continuation.HomeEnv(continuation.Resume, model.ProviderCodex, store, nil); got != want || rootHome != "" {
-		t.Errorf("environment home: HomeEnv = %q, %q, want %q", got, rootHome, want)
+	if got := continuation.HomeEnv(continuation.Resume, model.ProviderCodex, store, nil); got.Env.Shell() != want || got.ConfigHome != "" {
+		t.Errorf("environment home: HomeEnv = %+v, want %q", got, want)
 	}
 }
 
 func TestPreparePrefixesProviderHome(t *testing.T) {
 	for _, action := range []continuation.Action{continuation.Resume, continuation.Fork, continuation.Clean} {
-		p := continuation.Prepare(action, capCodex, model.ProviderCodex, "id-1", "/work/a && b", "Task", "CODEX_HOME='/alt home'")
+		p := prepare(action, capCodex, model.ProviderCodex, "id-1", "/work/a && b", continuation.EnvChange{Name: "CODEX_HOME", Value: "/alt home"})
 		want := map[continuation.Action]string{continuation.Resume: "codex resume id-1", continuation.Fork: "codex fork id-1", continuation.Clean: "codex"}[action]
 		if got := "cd -- '/work/a && b' && CODEX_HOME='/alt home' " + want; p.Command != got {
 			t.Errorf("%s: command = %q, want %q", action, p.Command, got)
 		}
 	}
-	p := continuation.Prepare(continuation.Resume, capCodex, model.ProviderCodex, "id-1", "/work/x", "Task", "")
+	p := prepare(continuation.Resume, capCodex, model.ProviderCodex, "id-1", "/work/x", continuation.EnvChange{})
 	if p.Command != "cd -- /work/x && codex resume id-1" {
 		t.Errorf("empty prefix changed the command: %q", p.Command)
 	}
@@ -129,8 +129,8 @@ func TestPrepareClearsClaudeVariableForTheDefaultHome(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	capClaude := model.Capability{Provider: model.ProviderClaudeCode, ResumeTemplate: "claude --resume {id}", CleanTemplate: "claude"}
-	env, _ := continuation.HomeEnv(continuation.Resume, model.ProviderClaudeCode, filepath.Join(home, ".claude", "projects", "-work-x"), nil)
-	p := continuation.Prepare(continuation.Resume, capClaude, model.ProviderClaudeCode, "id-1", "/work/x", "Task", env)
+	known := continuation.HomeEnv(continuation.Resume, model.ProviderClaudeCode, filepath.Join(home, ".claude", "projects", "-work-x"), nil)
+	p := prepare(continuation.Resume, capClaude, model.ProviderClaudeCode, "id-1", "/work/x", known.Env)
 	if want := "cd -- /work/x && env -u CLAUDE_CONFIG_DIR claude --resume id-1"; p.Command != want {
 		t.Errorf("command = %q, want %q", p.Command, want)
 	}

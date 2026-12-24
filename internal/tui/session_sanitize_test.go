@@ -101,7 +101,7 @@ var hostileViews = []hostileView{
 		}}
 	}},
 	{"sheet", "SP SD SR CH", func(m *appModel) {
-		p := continuation.Prepare(continuation.Resume, m.deps.caps[model.ProviderCodex], model.ProviderCodex, "a", "/fictional/"+attack("SD"), attack("SP"))
+		p := continuation.Prepare(continuation.Request{Action: continuation.Resume, Capability: m.deps.caps[model.ProviderCodex], Provider: model.ProviderCodex, SessionID: "a", CWD: "/fictional/" + attack("SD"), Purpose: attack("SP")})
 		p.Reason, p.ConfigHome = attack("SR"), attack("CH")
 		m.sheet, m.overlay = &p, overlaySheet
 	}},
