@@ -21,6 +21,9 @@ import (
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg:
+		if m.tooSmall() {
+			break
+		}
 		m.interacted = m.interacted || len(m.sessions) > 0
 	}
 	model, cmd := m.update(msg)
@@ -101,7 +104,9 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	case tea.PasteMsg:
-		m.insertText(pasteText(msg.Content))
+		if !m.tooSmall() {
+			m.insertText(pasteText(msg.Content))
+		}
 		return m, nil
 	}
 	return m, nil
@@ -192,6 +197,14 @@ func (m *appModel) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	s := msg.String()
 	if msg.Keystroke() == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if m.tooSmall() {
+		// Only the size notice is shown: q quits, and nothing else
+		// changes what cannot be seen.
+		if s == "q" {
+			return m, tea.Quit
+		}
+		return m, nil
 	}
 	switch m.overlay {
 	case overlayQuit:
