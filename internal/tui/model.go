@@ -181,6 +181,8 @@ type appModel struct {
 	copyScroll  int
 	copyReturn  string // "menu", "transcript", "search" or "memories"
 	sheetScroll int
+
+	previewCache previewWrap
 }
 
 func newModel(ctx context.Context, deps dataDeps, scanCmd tea.Cmd, launchDir, home string, sessions []index.SessionRow) *appModel {

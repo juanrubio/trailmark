@@ -847,12 +847,8 @@ func (m *appModel) configuredRoots() []config.Root {
 
 func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
 	switch s {
-	case "j", "down":
-		m.sheetScroll++
-	case "k", "up":
-		if m.sheetScroll > 0 {
-			m.sheetScroll--
-		}
+	case "j", "down", "k", "up":
+		scrollShown(s, &m.sheetScroll, func() { m.viewSheet(m.sheetSize()) })
 	case "esc", "q":
 		m.overlay = overlayNone
 		m.sheet = nil
@@ -862,6 +858,18 @@ func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// scrollShown moves a scroll offset one line from where the text is
+// shown: render limits it to the content, before and after the step.
+func scrollShown(key string, offset *int, render func()) {
+	render()
+	if key == "j" || key == "down" {
+		*offset++
+	} else {
+		*offset--
+	}
+	render()
 }
 
 func (m *appModel) openCopyMenu() {
@@ -911,12 +919,9 @@ func (m *appModel) onCopyMenuKey(s string) (tea.Model, tea.Cmd) {
 
 func (m *appModel) onCopyPreviewKey(s string) (tea.Model, tea.Cmd) {
 	switch s {
-	case "j", "down":
-		m.copyScroll++
-	case "k", "up":
-		if m.copyScroll > 0 {
-			m.copyScroll--
-		}
+	case "j", "down", "k", "up":
+		w, h, _, _ := m.viewport()
+		scrollShown(s, &m.copyScroll, func() { m.viewCopyPreview(w, h) })
 	case "esc":
 		if m.copyReturn == "menu" {
 			m.overlay = overlayCopyMenu
