@@ -30,6 +30,9 @@ type Config struct {
 	MemoryRoots         []Root   `json:"memory_roots,omitempty"`
 	Exclusions          []string `json:"exclusions,omitempty"`
 	DisableDefaultRoots bool     `json:"disable_default_roots,omitempty"`
+	// AgentOptions are arguments the user adds to a harness's commands.
+	// They are set in the file only.
+	AgentOptions map[model.Provider][]string `json:"agent_options,omitempty"`
 
 	extraRoots []Root
 	// lastRead is the file as last read or written, nil if there was
@@ -152,6 +155,7 @@ func (c *Config) copyLocked() *Config {
 		MemoryRoots:         v.MemoryRoots,
 		Exclusions:          v.Exclusions,
 		DisableDefaultRoots: c.DisableDefaultRoots,
+		AgentOptions:        v.AgentOptions,
 		extraRoots:          slices.Clone(c.extraRoots),
 	}
 }

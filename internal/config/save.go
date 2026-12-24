@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,8 @@ type fileValues struct {
 	MemoryRoots         []Root   `json:"memory_roots,omitempty"`
 	Exclusions          []string `json:"exclusions,omitempty"`
 	DisableDefaultRoots bool     `json:"disable_default_roots,omitempty"`
+
+	AgentOptions map[model.Provider][]string `json:"agent_options,omitempty"`
 }
 
 // ExpandPath returns the absolute path a configured entry names,
@@ -81,8 +84,16 @@ func parseFile(path string, data []byte) (fileValues, error) {
 			return v, fmt.Errorf("parse config %s: %w", path, err)
 		}
 	}
+	known := func(p model.Provider) bool {
+		return p == model.ProviderClaudeCode || p == model.ProviderCodex || p == model.ProviderAgy
+	}
+	for p := range v.AgentOptions {
+		if !known(p) {
+			return v, fmt.Errorf("parse config %s: unknown provider %q in agent_options", path, p)
+		}
+	}
 	for _, r := range v.Roots {
-		if r.Provider != model.ProviderClaudeCode && r.Provider != model.ProviderCodex && r.Provider != model.ProviderAgy {
+		if !known(r.Provider) {
 			return v, fmt.Errorf("parse config %s: unknown provider %q", path, r.Provider)
 		}
 		if r.Path == "" {
@@ -132,6 +143,10 @@ func (c *Config) valuesLocked() fileValues {
 		MemoryRoots:         slices.Clone(c.MemoryRoots),
 		Exclusions:          slices.Clone(c.Exclusions),
 		DisableDefaultRoots: c.DisableDefaultRoots,
+		AgentOptions:        maps.Clone(c.AgentOptions),
+	}
+	for p, options := range v.AgentOptions {
+		v.AgentOptions[p] = slices.Clone(options)
 	}
 	if c.IndexingDays != nil {
 		days := *c.IndexingDays
@@ -143,7 +158,7 @@ func (c *Config) valuesLocked() fileValues {
 func (c *Config) setValuesLocked(v fileValues) {
 	c.IndexingDays, c.Theme = v.IndexingDays, v.Theme
 	c.Roots, c.MemoryRoots, c.Exclusions = v.Roots, v.MemoryRoots, v.Exclusions
-	c.DisableDefaultRoots = v.DisableDefaultRoots
+	c.DisableDefaultRoots, c.AgentOptions = v.DisableDefaultRoots, v.AgentOptions
 	// Another window may have turned the default roots back on.
 	if c.loaded && !c.DisableDefaultRoots && c.extraRoots == nil {
 		c.extraRoots = DefaultRoots()

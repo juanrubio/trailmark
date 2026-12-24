@@ -577,6 +577,15 @@ func (m *appModel) viewSettings(w, h int) string {
 	if st.settings.IndexPath != "" {
 		lines = append(lines, "Index: "+oneLine(st.settings.IndexPath))
 	}
+	var extra []string
+	for _, p := range []model.Provider{model.ProviderClaudeCode, model.ProviderCodex, model.ProviderAgy} {
+		if len(m.agentOptions()[p]) > 0 {
+			extra = append(extra, providerLabel(p))
+		}
+	}
+	if len(extra) > 0 {
+		lines = append(lines, "Extra agent options: "+strings.Join(extra, ", "))
+	}
 	size := "Unavailable"
 	if st.settings.DatabaseSizeKnown {
 		size = formatDatabaseSize(st.settings.DatabaseBytes)

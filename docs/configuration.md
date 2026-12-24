@@ -18,7 +18,8 @@ environment variable overrides the config directory.
   "exclusions": ["/work/private-project"],
   "disable_default_roots": false,
   "theme": "green",
-  "indexing_days": 30
+  "indexing_days": 30,
+  "agent_options": {"claude-code": ["--model", "opus"]}
 }
 ```
 
@@ -44,6 +45,15 @@ environment variable overrides the config directory.
   modified. Paths are compared after resolving symlinks as far as the
   path exists, including links whose target is missing, so an
   exclusion keeps applying after a directory is deleted or unmounted.
+- `agent_options` adds your own arguments to every command prepared for
+  a harness (`claude-code`, `codex`, or `agy`): Resume, Fork, and Clean
+  session, whether you open or copy it. Each entry is one argument, added
+  at the end in this order. The default is none. Trailmark does not check
+  what an option means, but the sheet shows the full command, and
+  Settings lists the harnesses that have options. Do not use options that
+  choose a conversation, such as `--resume`: they can contradict the one
+  you selected. An entry with a control character prepares no command.
+  The setting is edited in this file only.
 
 Several windows, and hand edits, can share the file. A save applies
 only what that window changed (entries it added to or removed from a
