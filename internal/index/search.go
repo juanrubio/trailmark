@@ -79,10 +79,10 @@ func (ix *Index) TranscriptAround(ctx context.Context, sourcePath string, seq, b
 
 // BuildMatch converts a user query into an FTS5 MATCH expression.
 // Unquoted words become ANDed literal terms; double-quoted spans
-// become phrases. A term of two or more characters also matches
-// longer words that start with it; one that splits into several
-// tokens, such as a path, stays a phrase whose last token does so.
-// Every term is quoted so user input cannot alter FTS syntax, and
+// become phrases. A term whose last token has two or more characters
+// also matches longer words that start with it; one that splits into
+// several tokens, such as a path, stays a phrase whose last token does
+// so. Every term is quoted so user input cannot alter FTS syntax, and
 // control characters are dropped, as SQLite stops reading at NUL.
 func BuildMatch(query string) string {
 	var terms []string
@@ -91,7 +91,7 @@ func BuildMatch(query string) string {
 	flush := func() {
 		if cur.Len() > 0 {
 			term := `"` + strings.ReplaceAll(cur.String(), `"`, `""`) + `"`
-			if !inQuote && utf8.RuneCountInString(cur.String()) >= 2 {
+			if !inQuote && opensPrefix(cur.String()) {
 				term += "*"
 			}
 			terms = append(terms, term)
@@ -111,6 +111,25 @@ func BuildMatch(query string) string {
 	}
 	flush()
 	return strings.Join(terms, " ")
+}
+
+// opensPrefix reports whether term is long enough, after the
+// punctuation the tokenizer drops, to match longer words too.
+func opensPrefix(term string) bool {
+	tokens := strings.FieldsFunc(term, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
+	})
+	if len(tokens) == 0 {
+		return utf8.RuneCountInString(term) >= 2
+	}
+	length := 0
+	for _, r := range tokens[len(tokens)-1] {
+		// The tokenizer removes these accents.
+		if r < 0x0300 || r > 0x036f {
+			length++
+		}
+	}
+	return length >= 2
 }
 
 // MatchStart and MatchEnd surround matched text in snippets and

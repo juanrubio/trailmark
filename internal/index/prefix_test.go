@@ -177,3 +177,29 @@ func TestMarksApplyToTheCleanedText(t *testing.T) {
 		t.Errorf("marked = %q", got)
 	}
 }
+
+// Punctuation is not searched, so what is left of a term decides
+// whether it may match the start of a longer word.
+func TestTermsEndingInOneCharacterStayExact(t *testing.T) {
+	ix := openInternal(t, filepath.Join(t.TempDir(), "index.db"))
+	texts := []string{
+		"collect the commit config", // 1
+		"written in c and more",     // 2
+		"pass -a to it",             // 3
+		"always append",             // 4
+		"e\u0301 alone",             // 5: an accent is not a second character
+		"every entry",               // 6
+		"x-ray and x-rays",          // 7
+		"部署 流程",                     // 8
+	}
+	if err := ix.Upsert(context.Background(), textSession("/logs/a", texts...), 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	assertMatches(t, ix, "C++", 2)
+	assertMatches(t, ix, "C#", 2)
+	assertMatches(t, ix, "-a", 3)
+	assertMatches(t, ix, "e\u0301", 5)
+	assertMatches(t, ix, "x-r")     // "r" is not the start of "ray"
+	assertMatches(t, ix, "x-ra", 7) // two characters are
+	assertMatches(t, ix, "co++", 1) // as is "co"
+}
