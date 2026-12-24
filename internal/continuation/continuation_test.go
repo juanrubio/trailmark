@@ -73,8 +73,21 @@ func TestPrepareCraftedIDsStayLiteral(t *testing.T) {
 	if !p.Available || !strings.Contains(p.Command, "codex resume '{cwd}'") {
 		t.Errorf("crafted ID must stay a literal quoted argument: %q", p.Command)
 	}
-	p = continuation.Prepare(continuation.Resume, capCodex, model.ProviderCodex, "--fork", "/work/x", "Task")
-	if !p.Available || !strings.Contains(p.Command, "codex resume '--fork'") {
-		t.Errorf("dash-leading ID must be quoted, not a flag: %q", p.Command)
+}
+
+// A quoted value that starts with "-" still reaches the agent as an
+// option.
+func TestPrepareRefusesDashLeadingIDs(t *testing.T) {
+	for _, action := range []continuation.Action{continuation.Resume, continuation.Fork} {
+		for _, id := range []string{"-", "-c", "--some-flag"} {
+			p := continuation.Prepare(action, capCodex, model.ProviderCodex, id, "/work/x", "Task")
+			if p.Available || p.Command != "" || !strings.Contains(p.Reason, `starts with "-"`) {
+				t.Errorf("%s %q: available %v, command %q, reason %q", action, id, p.Available, p.Command, p.Reason)
+			}
+		}
+	}
+	p := continuation.Prepare(continuation.Clean, capCodex, model.ProviderCodex, "--some-flag", "/work/x", "Task")
+	if !p.Available || strings.Contains(p.Command, "--some-flag") {
+		t.Errorf("clean session must be unaffected: %q %q", p.Command, p.Reason)
 	}
 }
