@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,7 +71,8 @@ type Scanner struct {
 	unreadable []string
 	// replaced holds logs that take over from an indexed one, so the
 	// indexing scope does not defer them. Protected by mu.
-	replaced map[string]bool
+	replaced  map[string]bool
+	summaries *summaries // protected by mu
 }
 
 // superseder is an adapter whose logs can be replaced by another file.
@@ -112,16 +114,30 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 		return stats, err
 	}
 	links := linkMap{}
-	codexAdapter, stale, err := sc.reloadThreadNames(ctx, &stats)
+	// The rows as they stood before the walk; it adds only visited ones.
+	rows, err := sc.Index.ListSessions(ctx, math.MaxInt32)
 	if err != nil {
 		return stats, err
 	}
+	codexAdapter, stale := sc.reloadThreadNames(rows, &stats)
 	sc.stale = stale
+	if sc.stale == nil {
+		sc.stale = map[string]bool{}
+	}
 	sc.unreadable = nil
 	sc.replaced = map[string]bool{}
+	sc.summaries = nil
 	roots, err := sc.Roots(ctx, sc.Config)
 	if err != nil {
 		return stats, err
+	}
+	if _, ok := sc.Adapters[model.ProviderAgy].(agy.Adapter); ok {
+		if sc.summaries, err = sc.newSummaries(ctx, rows, &stats); err != nil {
+			return stats, err
+		}
+		for _, path := range sc.summaries.changed(rows) {
+			sc.stale[path] = true
+		}
 	}
 	for _, root := range roots {
 		ad, ok := sc.Adapters[root.Provider]
@@ -129,8 +145,12 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 			sc.unreadable = append(sc.unreadable, config.Canonical(root.Path))
 			continue
 		}
-		if root.Provider == model.ProviderCodex {
+		switch a := ad.(type) {
+		case codex.Adapter:
 			ad = codexAdapter
+		case agy.Adapter:
+			a.Lookup = sc.summaries.load
+			ad = a
 		}
 		canonRoot := config.Canonical(root.Path)
 		currentRoots[canonRoot] = true
@@ -160,11 +180,16 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	// reached through roots and links that may be gone now.
 	sc.keepHiddenLinks(links, prevLinks)
 	covered := slices.Concat(walkedRoots, links.targets(), prevRoots, prevLinks.targets())
-	if err := sc.prune(ctx, covered, seen, &stats); err != nil {
+	if err := sc.prune(ctx, rows, covered, seen, &stats); err != nil {
 		return stats, err
 	}
 	if err := sc.storeLinks(ctx, links); err != nil {
 		return stats, err
+	}
+	if sc.summaries != nil {
+		if err := sc.storeSummaryDirs(ctx, sc.summaries); err != nil {
+			return stats, err
+		}
 	}
 
 	// Persist roots whose data must survive the next scan: roots
@@ -444,6 +469,12 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 		stats.Deferred++
 		return nil
 	}
+	// Without its workspace a new conversation could belong to an
+	// excluded project, so it waits until the workspace can be read.
+	if !wasIndexed && len(sc.Config.Exclusions) > 0 && provider == model.ProviderAgy && sc.summaries != nil && sc.summaries.hidesWorkspace(canon) {
+		stats.Failed++
+		return nil
+	}
 	session, err := ad.ParseFile(ctx, canon)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -498,11 +529,11 @@ func (sc *Scanner) report(stats *Stats) {
 }
 
 // DefaultAdapters builds the default adapter set. Codex thread names
-// are loaded by each scan.
-func DefaultAdapters(home string) map[model.Provider]adapter.Adapter {
+// and Antigravity summaries are loaded by each scan.
+func DefaultAdapters() map[model.Provider]adapter.Adapter {
 	return map[model.Provider]adapter.Adapter{
 		model.ProviderClaudeCode: claudecode.Adapter{},
 		model.ProviderCodex:      codex.Adapter{},
-		model.ProviderAgy:        agy.New(home),
+		model.ProviderAgy:        agy.Adapter{},
 	}
 }

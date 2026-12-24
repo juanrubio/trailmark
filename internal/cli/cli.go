@@ -65,13 +65,9 @@ func runTUI(ctx context.Context) error {
 	}
 	defer ix.Close()
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("locate home dir: %w", err)
-	}
 	scanner := &scan.Scanner{
 		Index:    ix,
-		Adapters: scan.DefaultAdapters(home),
+		Adapters: scan.DefaultAdapters(),
 		Config:   cfg,
 	}
 	return tui.Run(ctx, tui.Deps{Index: ix, Scanner: scanner, Config: cfg})

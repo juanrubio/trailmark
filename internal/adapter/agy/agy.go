@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 
 	_ "modernc.org/sqlite" // CGo-free read-only SQLite access
 
@@ -37,84 +36,12 @@ type Summary struct {
 	NestingDepth int
 }
 
-type dbFingerprint struct {
-	dbSize, dbMtime   int64
-	walSize, walMtime int64
-}
-
-type cachedSummaries struct {
-	fp   dbFingerprint
-	data map[string]Summary
-}
-
-type summaryCache struct {
-	mu    sync.Mutex
-	byDir map[string]cachedSummaries
-}
-
-func statFingerprint(dbPath string) dbFingerprint {
-	var fp dbFingerprint
-	if info, err := os.Stat(dbPath); err == nil {
-		fp.dbSize = info.Size()
-		fp.dbMtime = info.ModTime().UnixNano()
-	}
-	if info, err := os.Stat(dbPath + "-wal"); err == nil {
-		fp.walSize = info.Size()
-		fp.walMtime = info.ModTime().UnixNano()
-	}
-	return fp
-}
-
-func (c *summaryCache) lookup(appDataDir, convID string) (Summary, bool) {
-	if c == nil || appDataDir == "" || convID == "" {
-		return Summary{}, false
-	}
-	dbPath := filepath.Join(appDataDir, "conversation_summaries.db")
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.byDir == nil {
-		c.byDir = map[string]cachedSummaries{}
-	}
-	entry, loaded := c.byDir[appDataDir]
-	if loaded {
-		if sum, ok := entry.data[convID]; ok && sum.Title != "" && sum.CWD != "" {
-			return sum, true
-		}
-		fp := statFingerprint(dbPath)
-		if fp == entry.fp {
-			sum, ok := entry.data[convID]
-			return sum, ok
-		}
-		m, _ := LoadSummaries(dbPath)
-		c.byDir[appDataDir] = cachedSummaries{fp: fp, data: m}
-		sum, ok := m[convID]
-		return sum, ok
-	}
-	fp := statFingerprint(dbPath)
-	m, _ := LoadSummaries(dbPath)
-	c.byDir[appDataDir] = cachedSummaries{fp: fp, data: m}
-	sum, ok := m[convID]
-	return sum, ok
-}
-
 // Adapter parses Antigravity CLI (agy) JSONL transcript logs.
 type Adapter struct {
 	Summaries map[string]Summary // conversation ID -> preloaded summary metadata
-	cache     *summaryCache
-}
-
-// New constructs an agy Adapter preloaded with summaries from the
-// default ~/.gemini/antigravity-cli store when present, plus a
-// per-directory cache for any additional configured roots.
-func New(home string) Adapter {
-	var summaries map[string]Summary
-	if home != "" {
-		summaries, _ = LoadSummaries(filepath.Join(home, ".gemini", "antigravity-cli", "conversation_summaries.db"))
-	}
-	return Adapter{
-		Summaries: summaries,
-		cache:     &summaryCache{},
-	}
+	// Lookup returns the summaries of one app-data directory; a scan
+	// supplies it to read each database once. Nil reads it every time.
+	Lookup func(appDataDir string) map[string]Summary
 }
 
 func (Adapter) Provider() model.Provider { return model.ProviderAgy }
@@ -152,12 +79,26 @@ func LoadSummaries(dbPath string) (map[string]Summary, error) {
 	if err != nil {
 		// Retry immutable mode for read-only directories where WAL
 		// shared-memory sidecars cannot be created.
-		if fallback, ferr := querySummaries(dbPath, true); ferr == nil {
-			return fallback, nil
+		// It ignores pending writes, so it is only used without any.
+		if !pendingWrites(dbPath) {
+			if fallback, ferr := querySummaries(dbPath, true); ferr == nil {
+				return fallback, nil
+			}
 		}
 		return map[string]Summary{}, err
 	}
 	return summaries, nil
+}
+
+// pendingWrites reports whether a write-ahead log or rollback journal
+// holds changes that the database file alone does not show.
+func pendingWrites(dbPath string) bool {
+	for _, suffix := range []string{"-wal", "-journal"} {
+		if info, err := os.Stat(dbPath + suffix); err == nil && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func querySummaries(dbPath string, immutable bool) (map[string]Summary, error) {
@@ -265,16 +206,14 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 		Store:         storeDir,
 		PurposeOrigin: model.OriginUnavailable,
 	}
-	if sum, ok := a.lookupSummary(convID, appDataDir); ok {
-		s.Title = sum.Title
+	sum, ok := a.lookupSummary(convID, appDataDir)
+	s.Title = Title(appDataDir, convID, sum)
+	if ok {
 		s.CWD = sum.CWD
 		s.ParentID = sum.ParentID
 		if sum.NestingDepth > 0 {
 			s.Sidechain = true
 		}
-	}
-	if s.Title == "" && convID != "" && appDataDir != "" {
-		s.Title = loadAnnotationTitle(filepath.Join(appDataDir, "annotations", convID+".pbtxt"))
 	}
 
 	seq := 0
@@ -407,20 +346,39 @@ func (a Adapter) lookupSummary(convID, appDataDir string) (Summary, bool) {
 	if convID == "" {
 		return Summary{}, false
 	}
-	if a.Summaries != nil {
-		if sum, ok := a.Summaries[convID]; ok {
-			return sum, true
-		}
+	if sum, ok := a.Summaries[convID]; ok {
+		return sum, true
 	}
 	if appDataDir == "" {
 		return Summary{}, false
 	}
-	if a.cache != nil {
-		return a.cache.lookup(appDataDir, convID)
+	var summaries map[string]Summary
+	if a.Lookup != nil {
+		summaries = a.Lookup(appDataDir)
+	} else {
+		summaries, _ = LoadSummaries(filepath.Join(appDataDir, "conversation_summaries.db"))
 	}
-	m, _ := LoadSummaries(filepath.Join(appDataDir, "conversation_summaries.db"))
-	sum, ok := m[convID]
+	sum, ok := summaries[convID]
 	return sum, ok
+}
+
+// Conversation returns the app-data directory and conversation ID of a
+// log in agy's brain layout, or two empty strings for any other path.
+func Conversation(path string) (appDataDir, convID string) {
+	convID, _, appDataDir = conversationLayout(path)
+	if convID == "" {
+		return "", ""
+	}
+	return appDataDir, convID
+}
+
+// Title is the native title of a conversation: the summary's, else the
+// one in its annotation file.
+func Title(appDataDir, convID string, sum Summary) string {
+	if sum.Title != "" || appDataDir == "" || convID == "" {
+		return sum.Title
+	}
+	return loadAnnotationTitle(filepath.Join(appDataDir, "annotations", convID+".pbtxt"))
 }
 
 // Superseded reports whether another log now replaces the one at path:

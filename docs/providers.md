@@ -117,6 +117,14 @@ Verified on 2026-12-23 against the local store and `agy --help`.
   `workspace_uris`), with `annotations/<conversation-id>.pbtxt`
   (`title:"..."`) as a title fallback; otherwise a labeled request
   excerpt.
+- **Refresh:** each scan reads the summaries again and reparses the
+  logs whose title, workspace, or parent changed, so a summary written
+  after the transcript, or a rename, shows without the log changing,
+  and a late workspace applies project exclusions. A database that
+  cannot be read, or has disappeared after being read, is reported and
+  the indexed titles and workspaces are kept. While exclusions are
+  configured, conversations not yet indexed wait until it can be read,
+  because their workspace is unknown.
 - **Relationships:** `parent_conversation_id` and `nesting_depth > 0`
   (sidechain) from `conversation_summaries.db` are preserved verbatim.
   Nothing is inferred from timing or text.
