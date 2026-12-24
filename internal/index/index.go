@@ -14,9 +14,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
-	_ "modernc.org/sqlite" // CGo-free SQLite driver with FTS5
+	"modernc.org/sqlite" // CGo-free SQLite driver with FTS5
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/juanrubio/trailmark/internal/adapter"
 	"github.com/juanrubio/trailmark/internal/model"
@@ -104,7 +106,7 @@ func Open(path string, opts ...Option) (*Index, error) {
 	}
 	db.SetMaxOpenConns(1)
 	ix := &Index{db: db, path: path}
-	if err := ix.migrate(context.Background(), o); err != nil {
+	if err := ix.migrateWhenFree(context.Background(), o); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -154,6 +156,33 @@ func (ix *Index) Path() string { return ix.path }
 
 // Close releases the database handle.
 func (ix *Index) Close() error { return errors.Join(ix.reader.Close(), ix.db.Close()) }
+
+// lockWait bounds how long Open tries an index that another copy of
+// Trailmark holds.
+const lockWait = 5 * time.Second
+
+// migrateWhenFree runs migrate again while the index is locked.
+// busy_timeout does not cover every step: copies starting together on
+// a new index collide where it is switched to WAL mode, and SQLite
+// reports that at once. Every step of migrate can be run again.
+func (ix *Index) migrateWhenFree(ctx context.Context, o options) error {
+	if announce := o.beforeUpgrade; announce != nil {
+		o.beforeUpgrade = sync.OnceFunc(announce)
+	}
+	start := time.Now()
+	for pause := time.Millisecond; ; pause = min(2*pause, 100*time.Millisecond) {
+		err := ix.migrate(ctx, o)
+		var failure *sqlite.Error
+		// The low byte is the primary result code.
+		if !errors.As(err, &failure) || failure.Code()&0xff != sqlite3.SQLITE_BUSY {
+			return err
+		}
+		if time.Since(start) >= lockWait {
+			return fmt.Errorf("index %s is locked by another copy of Trailmark, which may be upgrading it; that can take a while on a large history. Wait until that copy has opened, then start Trailmark again: %w", ix.path, failure)
+		}
+		time.Sleep(pause)
+	}
+}
 
 func (ix *Index) migrate(ctx context.Context, o options) error {
 	// Before anything is written: a newer layout must stay as it is.
