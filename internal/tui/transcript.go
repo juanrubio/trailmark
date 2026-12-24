@@ -31,6 +31,7 @@ type transcriptState struct {
 	markedFrom int            // the seq range marks were asked for
 	markedTo   int
 	markAsked  bool // marks for that range were requested
+	layout     *transcriptCache
 	marking    bool
 	status     string
 	lineScroll int
@@ -243,12 +244,12 @@ func (m *appModel) scrollTranscript(delta int, loadPages bool) {
 	t := m.transcript
 	w, h, _, _ := m.viewport()
 	height := m.transcriptBodyHeight(t, w, h)
-	lines, cursor := m.transcriptLines(t, w)
-	base := scrollStart(len(lines), cursor-height/2, height)
+	layout := m.layoutTranscript(t, w)
+	base := scrollStart(layout.total(), layout.cursorLine-height/2, height)
 	top := base + t.lineScroll
 	if loadPages && len(t.msgs) > 0 {
 		old := append([]index.TranscriptMessage(nil), t.msgs...)
-		if delta > 0 && top+delta > max(0, len(lines)-height) {
+		if delta > 0 && top+delta > max(0, layout.total()-height) {
 			m.transcriptLoadMore(t)
 			// Count the exact wrapped lines evicted from the front.
 			removed := 0
@@ -258,8 +259,7 @@ func (m *appModel) scrollTranscript(delta int, loadPages bool) {
 			if removed > 0 {
 				prefix := *t
 				prefix.msgs = old[:removed]
-				dropped, _ := m.transcriptLines(&prefix, w)
-				top -= len(dropped)
+				top -= m.layoutTranscript(&prefix, w).total()
 			}
 		} else if delta < 0 && top+delta < 0 {
 			first := old[0].Seq
@@ -271,14 +271,13 @@ func (m *appModel) scrollTranscript(delta int, loadPages bool) {
 			if added > 0 {
 				prefix := *t
 				prefix.msgs = t.msgs[:added]
-				inserted, _ := m.transcriptLines(&prefix, w)
-				top += len(inserted)
+				top += m.layoutTranscript(&prefix, w).total()
 			}
 		}
 	}
-	lines, cursor = m.transcriptLines(t, w)
-	base = scrollStart(len(lines), cursor-height/2, height)
-	t.lineScroll = scrollStart(len(lines), top+delta, height) - base
+	layout = m.layoutTranscript(t, w)
+	base = scrollStart(layout.total(), layout.cursorLine-height/2, height)
+	t.lineScroll = scrollStart(layout.total(), top+delta, height) - base
 }
 
 func (m *appModel) runTranscriptSearch(t *transcriptState) {
@@ -364,11 +363,11 @@ func (m *appModel) viewTranscript(w, h int) string {
 		m.styles().path.Render(truncate(oneLine(projectName(t.row.CWD)+"  "+t.row.CWD+" · "+providerLabel(t.row.Provider)), w)) + "\n" + m.rule(w)
 	footer := m.rule(w) + "\n" + m.footerLines(strings.Split(m.transcriptFooter(t), "\n"), w)
 	bodyH := m.transcriptBodyHeight(t, w, h)
-	lines, cursorLine := m.transcriptLines(t, w)
-	base := scrollStart(len(lines), cursorLine-bodyH/2, bodyH)
-	start := scrollStart(len(lines), base+t.lineScroll, bodyH)
+	layout := m.layoutTranscript(t, w)
+	base := scrollStart(layout.total(), layout.cursorLine-bodyH/2, bodyH)
+	start := scrollStart(layout.total(), base+t.lineScroll, bodyH)
 	t.lineScroll = start - base
-	body := windowLinesScrolled(lines, cursorLine, t.lineScroll, bodyH)
+	body := strings.Join(layout.lines(start, min(layout.total(), start+bodyH)), "\n")
 	return lipgloss.JoinVertical(lipgloss.Left, header, fitPane(body, w, bodyH), footer)
 }
 
@@ -389,50 +388,6 @@ func (m *appModel) transcriptFooter(t *transcriptState) string {
 		parts = append([]string{m.styles().path.Render(fmt.Sprintf("%d matches", len(t.matches)))}, parts...)
 	}
 	return strings.Join(parts, "\n")
-}
-
-func (m *appModel) transcriptLines(t *transcriptState, w int) ([]string, int) {
-	var lines []string
-	cursorLine := 0
-	matchSet := map[int]bool{}
-	for _, seq := range t.matches {
-		matchSet[seq] = true
-	}
-	for i, msg := range t.msgs {
-		if i == t.cursor {
-			cursorLine = len(lines)
-		}
-		marker := "  "
-		if i == t.cursor {
-			marker = m.styles().accent.Render(m.selectionMarker())
-		}
-		ts := ""
-		if msg.Timestamp != nil {
-			ts = " · " + msg.Timestamp.Format("Mon 02 Jan 15:04")
-		}
-		isTool := msg.Kind != "message"
-		expanded := t.expandAll || t.expanded[msg.Seq]
-		if isTool && !expanded {
-			first := oneLine(firstLine(msg.Text))
-			lines = append(lines, marker+m.styles().muted.Render("▸ "+roleLabel(msg)+ts+"  "+truncate(first, w-12)))
-			continue
-		}
-		lines = append(lines, marker+m.styles().accent.Render(roleLabel(msg))+m.styles().muted.Render(ts))
-		body := wrapTranscript(sanitizeText(msg.Text), w-2)
-		if matchSet[msg.Seq] {
-			if marked, ok := t.marked[msg.Seq]; ok {
-				body = markLines(body, marked, m.styles().match)
-			}
-		}
-		for _, l := range body {
-			lines = append(lines, "  "+l)
-		}
-		lines = append(lines, "", m.rule(w))
-	}
-	if len(t.msgs) == 0 {
-		lines = append(lines, "Transcript unavailable.")
-	}
-	return lines, cursorLine
 }
 
 func firstLine(s string) string {
@@ -494,17 +449,6 @@ func highlightWithStyle(line, query string, styleMatch lipgloss.Style) string {
 	}
 	out.WriteString(string(runes[pos:]))
 	return out.String()
-}
-
-// windowLinesScrolled windows lines around a cursor line plus an
-// extra line-scroll offset (for very long single messages).
-func windowLinesScrolled(lines []string, keepVisible, extraScroll, h int) string {
-	if h <= 0 || len(lines) <= h {
-		return strings.Join(lines, "\n")
-	}
-	base := scrollStart(len(lines), keepVisible-h/2, h)
-	start := scrollStart(len(lines), base+extraScroll, h)
-	return strings.Join(lines[start:start+h], "\n")
 }
 
 // scrollStart clamps the viewport itself, so boundaries never accumulate
