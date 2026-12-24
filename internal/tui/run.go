@@ -143,6 +143,10 @@ func Run(ctx context.Context, deps Deps) error {
 		rescan:         rescan,
 		settings:       &settingsBackend{cfg: deps.Config, ix: deps.Index, scanner: deps.Scanner, runtime: runtime},
 	}
+	// Without it, commands can still be copied.
+	if o, err := newSystemOpener(config.Canonical(home)); err == nil {
+		d.opener = o
+	}
 	m := newModel(ctx, d, scanCmd, launchDir, home, sessions)
 	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithEnvironment(terminalEnvironment(os.Environ())))
 	if _, err := p.Run(); err != nil {
