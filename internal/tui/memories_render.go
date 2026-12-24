@@ -136,32 +136,69 @@ func (m *appModel) memList(w, h int) string {
 			return "No memories match the current filters.\n\nActive scope: " + st.harnessScopeLabel() + " · " + st.projectScopeLabel() + " · " + memCategorySets[st.catIdx].label + "\nPress h, p, or a to adjust the scope, or / to edit the filter."
 		}
 	}
-	var lines []string
-	selectedLine := 0
-	for i, e := range entries {
-		if i == st.sel {
-			selectedLine = len(lines)
-		}
-		lines = append(lines, m.memCardLines(e, i == st.sel, w)...)
-		if st.searchActive && i < len(st.matches) {
-			mt := st.matches[i]
-			if mt.Count > 0 {
-				label := itoa(mt.Count) + " matches"
-				if mt.Count == 1 {
-					label = "1 match"
-				}
-				lines = append(lines, "  "+m.styles().muted.Render(truncate(label, max(1, w-2))))
-			}
-			for _, sn := range mt.Snippets[:min(2, len(mt.Snippets))] {
-				query := strings.TrimSpace(st.searchQuery)
-				snippet := st.laidOutSnippet(sn, query, max(1, w-2))
-				lines = append(lines, "  "+highlightWithStyle(snippet, query, m.styles().match))
-			}
-		}
-		lines = append(lines, "")
+	// Only the cards in view are built, as in the session list: where
+	// each falls follows from what it shows.
+	start := make([]int, len(entries)+1) // one extra for the total
+	for i := range entries {
+		start[i+1] = start[i] + st.memBlockHeight(i)
 	}
-	return windowLines(lines, selectedLine, h)
+	selectedLine := 0
+	if st.sel >= 0 && st.sel < len(entries) {
+		selectedLine = start[st.sel]
+	}
+	from, to := 0, start[len(entries)]
+	if h > 0 && to > h {
+		from = scrollStart(to, selectedLine-h/2, h)
+		to = from + h
+	}
+	first := sort.Search(len(entries), func(i int) bool { return start[i+1] > from })
+	var lines []string
+	for i := first; i < len(entries) && start[i] < to; i++ {
+		lines = append(lines, m.memBlockLines(entries[i], i, w)...)
+	}
+	above := from - start[first]
+	return strings.Join(lines[above:above+to-from], "\n")
 }
+
+// memBlockHeight is the number of lines memBlockLines returns.
+func (st *memoriesState) memBlockHeight(i int) int {
+	height := memCardRows + 1 // and the blank line after it
+	if st.searchActive && i < len(st.matches) {
+		if st.matches[i].Count > 0 {
+			height++
+		}
+		height += min(maxListSnippets, len(st.matches[i].Snippets))
+	}
+	return height
+}
+
+// memBlockLines is one entry of the list: its card, during a search
+// its match count and snippets, and a blank line.
+func (m *appModel) memBlockLines(e memory.Entry, i, w int) []string {
+	st := m.mem
+	lines := m.memCardLines(e, i == st.sel, w)
+	if st.searchActive && i < len(st.matches) {
+		mt := st.matches[i]
+		if mt.Count > 0 {
+			label := itoa(mt.Count) + " matches"
+			if mt.Count == 1 {
+				label = "1 match"
+			}
+			lines = append(lines, "  "+m.styles().muted.Render(truncate(label, max(1, w-2))))
+		}
+		for _, sn := range mt.Snippets[:min(maxListSnippets, len(mt.Snippets))] {
+			query := strings.TrimSpace(st.searchQuery)
+			snippet := st.laidOutSnippet(sn, query, max(1, w-2))
+			lines = append(lines, "  "+highlightWithStyle(snippet, query, m.styles().match))
+		}
+	}
+	return append(lines, "")
+}
+
+const (
+	memCardRows     = 3 // title, project, and details
+	maxListSnippets = 2
+)
 
 // laidOutSnippet is a search snippet ready for a w-cell line.
 func (st *memoriesState) laidOutSnippet(sn, query string, w int) string {
