@@ -268,17 +268,19 @@ func (m *appModel) harnessLabel() string {
 	return providerLabel(m.harness)
 }
 
-func (m *appModel) projectLabel() string {
-	switch m.project {
+func (m *appModel) projectLabel() string { return m.scopeLabel(m.project) }
+
+func (m *appModel) scopeLabel(scope string) string {
+	switch scope {
 	case "":
 		return "All projects"
 	case "current":
 		return "Current project"
 	}
-	if _, ok := strings.CutPrefix(m.project, repoScope); ok {
-		return oneLine(repoName(m.projectPath()))
+	if _, ok := strings.CutPrefix(scope, repoScope); ok {
+		return oneLine(repoName(m.scopePath(scope)))
 	}
-	return projectName(m.projectPath())
+	return oneLine(projectName(m.scopePath(scope)))
 }
 
 // projectName derives a short project label from a cwd.

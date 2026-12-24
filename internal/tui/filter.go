@@ -54,32 +54,42 @@ func (m *appModel) inWindow(s index.SessionRow) bool {
 }
 
 func (m *appModel) inProject(s index.SessionRow) bool {
-	switch m.project {
+	return m.inScope(m.project, s.CWD)
+}
+
+// inScope reports whether a recorded directory belongs to a project
+// scope. Sessions and Memories both filter through it.
+func (m *appModel) inScope(scope, cwd string) bool {
+	switch scope {
 	case "":
 		return true
 	case "current":
-		return m.inCurrentProject(s)
+		return m.inCurrentDir(cwd)
 	}
-	if key, ok := strings.CutPrefix(m.project, repoScope); ok {
-		return m.inRepo(s.CWD, key, m.repos[key])
+	if key, ok := strings.CutPrefix(scope, repoScope); ok {
+		return m.inRepo(cwd, key, m.repos[key])
 	}
-	if dir, ok := strings.CutPrefix(m.project, dirScope); ok {
-		return m.underDir(s.CWD, dir)
+	if dir, ok := strings.CutPrefix(scope, dirScope); ok {
+		return m.underDir(cwd, dir)
 	}
-	return s.CWD == m.project
+	return cwd == scope
 }
 
-// inCurrentProject covers the launch repository's checkouts and
-// worktrees, or outside a repository the launch directory's contents.
 func (m *appModel) inCurrentProject(s index.SessionRow) bool {
+	return m.inCurrentDir(s.CWD)
+}
+
+// inCurrentDir covers the launch repository's checkouts and
+// worktrees, or outside a repository the launch directory's contents.
+func (m *appModel) inCurrentDir(cwd string) bool {
 	root := m.currentProjectRoot()
 	if m.launch.repo != "" {
-		return m.inRepo(s.CWD, m.launch.repo, root)
+		return m.inRepo(cwd, m.launch.repo, root)
 	}
-	if m.paths[s.CWD].missing {
-		return s.CWD == root
+	if m.paths[cwd].missing {
+		return cwd == root
 	}
-	return m.underDir(s.CWD, root)
+	return m.underDir(cwd, root)
 }
 
 // currentProjectRoot resolves the launch directory to its Git

@@ -14,14 +14,6 @@ import (
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
-// runMemoryCmds delivers a command's message, and whatever follows
-// from it, to the model.
-func runMemoryCmds(m *appModel, cmd tea.Cmd) {
-	for cmd != nil {
-		_, cmd = m.Update(cmd())
-	}
-}
-
 func oneMemory(text string) *memory.Catalog {
 	return &memory.Catalog{Entries: []memory.Entry{{
 		ID: "e-one", DocumentID: "d-one", Path: "/fake/memory/one.md",
