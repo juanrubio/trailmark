@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -70,10 +71,9 @@ type Scanner struct {
 }
 
 // Scan walks every effective root. Roots and folders that cannot be
-// read are named in Stats.FailedRoots; their cached rows are preserved
-// and never pruned. Pruning covers confirmed deletions under fully walked
-// roots and all derived data under roots removed from the config
-// since the previous scan.
+// read are named in Stats.FailedRoots, and nothing under them is
+// pruned. Pruning covers exclusions, confirmed deletions in what was
+// listed, and derived data that no configured root reaches any more.
 func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -99,6 +99,11 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return stats, err
 	}
+	prevLinks, err := sc.storedLinks(ctx)
+	if err != nil {
+		return stats, err
+	}
+	links := linkMap{}
 	codexAdapter, stale, err := sc.reloadThreadNames(ctx, &stats)
 	if err != nil {
 		return stats, err
@@ -112,6 +117,7 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	for _, root := range roots {
 		ad, ok := sc.Adapters[root.Provider]
 		if !ok {
+			sc.unreadable = append(sc.unreadable, config.Canonical(root.Path))
 			continue
 		}
 		if root.Provider == model.ProviderCodex {
@@ -119,7 +125,10 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 		}
 		canonRoot := config.Canonical(root.Path)
 		currentRoots[canonRoot] = true
-		if err := sc.scanRoot(ctx, canonRoot, ad, root.Provider, seen, &stats); err != nil {
+		if links[canonRoot] == nil {
+			links[canonRoot] = map[string]string{}
+		}
+		if err := sc.scanRoot(ctx, canonRoot, ad, root.Provider, seen, &stats, links[canonRoot]); err != nil {
 			if ctx.Err() != nil {
 				return stats, ctx.Err()
 			}
@@ -138,14 +147,14 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	}
 	sc.observe("finishing", &stats, "", "")
 
-	// Prune confirmed deletions and removed roots' derived data.
-	pruneRoots := append([]string{}, walkedRoots...)
-	for _, prev := range prevRoots {
-		if !currentRoots[prev] {
-			pruneRoots = append(pruneRoots, prev) // root removed from config
-		}
+	// What this scan covered: what it listed, and what earlier scans
+	// reached through roots and links that may be gone now.
+	sc.keepHiddenLinks(links, prevLinks)
+	covered := slices.Concat(walkedRoots, links.targets(), prevRoots, prevLinks.targets())
+	if err := sc.prune(ctx, covered, seen, &stats); err != nil {
+		return stats, err
 	}
-	if err := sc.prune(ctx, pruneRoots, seen, &stats); err != nil {
+	if err := sc.storeLinks(ctx, links); err != nil {
 		return stats, err
 	}
 
@@ -273,8 +282,9 @@ func underAny(path string, roots []string) bool {
 // symlinks resolve to canonical paths, which dedupes overlapping
 // roots and symlinked stores. It fails only when the root itself
 // cannot be listed; a folder below it is recorded and passed over.
-func (sc *Scanner) scanRoot(ctx context.Context, root string, ad adapter.Adapter, provider model.Provider, seen map[string]bool, stats *Stats) error {
-	w := &walk{root: root, adapter: ad, provider: provider, seen: seen, stats: stats, visited: map[string]bool{}}
+// links collects the links that lead out of the root.
+func (sc *Scanner) scanRoot(ctx context.Context, root string, ad adapter.Adapter, provider model.Provider, seen map[string]bool, stats *Stats, links map[string]string) error {
+	w := &walk{root: root, adapter: ad, provider: provider, seen: seen, stats: stats, visited: map[string]bool{}, links: links}
 	return sc.walkDir(ctx, w, root)
 }
 
@@ -286,6 +296,7 @@ type walk struct {
 	seen     map[string]bool
 	stats    *Stats
 	visited  map[string]bool
+	links    map[string]string
 }
 
 // cannotRead records a location whose content is unknown. A location
@@ -337,10 +348,15 @@ func (sc *Scanner) walkDir(ctx context.Context, w *walk, dir string) error {
 		}
 		mode := info.Mode()
 		if mode&os.ModeSymlink != 0 {
+			resolved := config.Canonical(path)
 			target, err := os.Stat(path)
+			leads := err != nil || target.IsDir() || filepath.Ext(entry.Name()) == ".jsonl"
+			if leads && !underAny(resolved, []string{w.root}) {
+				w.links[path] = resolved
+			}
 			if err != nil {
 				w.stats.Failed++
-				sc.cannotRead(w.stats, config.Canonical(path), err)
+				sc.cannotRead(w.stats, resolved, err)
 				continue
 			}
 			mode = target.Mode()

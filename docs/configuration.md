@@ -75,6 +75,13 @@ folder that never existed is not reported. A root that comes from
 `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is dropped, with its sessions, when
 Trailmark starts without that variable.
 
+A link that leads out of a root is followed, and Trailmark remembers in
+its index where it led. Deleting a log behind it, removing the link, or
+removing the root removes those sessions; a link whose target is
+missing keeps them. Sessions that no root or link accounts for, such as
+rows left by an earlier version, are removed only by a scan in which
+every root, folder, and link could be read.
+
 ## Provider homes in prepared commands
 
 Codex and Claude Code load settings, hooks, and MCP servers from their
