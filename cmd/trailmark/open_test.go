@@ -51,7 +51,10 @@ func newDesk(t *testing.T) desk {
 {"timestamp":%[1]q,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fictional task %[4]d"}]}}
 `, at, id, filepath.Join(home, "repos", "harbor"), i+1), 0o644)
 	}
-	write("bin/codex", "#!/bin/sh\necho \"AGENT $* IN $PWD HOME $CODEX_HOME\"\nread line\n", 0o755)
+	log := "$CODEX_HOME/sessions/2026/12/20/rollout-" + wanted + ".jsonl"
+	write("bin/codex", "#!/bin/sh\necho \"AGENT $* IN $PWD HOME $CODEX_HOME\"\nread line\ncat \"$CODEX_HOME/answer\" >> \""+log+"\"\n", 0o755)
+	write("codex/answer", fmt.Sprintf(`{"timestamp":%q,"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fictional answer"}]}}
+`, time.Now().UTC().Format(time.RFC3339)), 0o644)
 	return d
 }
 
@@ -88,6 +91,10 @@ func (d desk) useAgent(t *testing.T, pane string) {
 	}
 	d.terminal.Run("send-keys", "-t", pane, "Enter")
 	d.terminal.WaitForText(pane, "Fictional task 1")
+	d.terminal.WaitForText(pane, "just now") // scanned again without R
+	if screen := d.terminal.Screen(pane); strings.Contains(screen, "Opened in tmux") {
+		t.Errorf("the agent has ended:\n%s", screen)
+	}
 	d.terminal.Run("send-keys", "-t", pane, "r")
 	d.terminal.WaitForText(pane, "Resume session")
 	d.terminal.WaitForText(pane, shown)

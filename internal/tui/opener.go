@@ -53,6 +53,7 @@ type openCheck struct {
 type openResult struct {
 	changed *openCheck      // the place moved: nothing was opened
 	run     tea.ExecCommand // still to run, and needs the terminal
+	failed  string          // what to say if that cannot run
 	launch  string          // the launch file, to watch
 	notice  string
 	err     error

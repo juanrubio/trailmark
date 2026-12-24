@@ -186,6 +186,7 @@ type appModel struct {
 	copyReturn  string // "menu", "transcript", "search" or "memories"
 	sheetScroll int
 	opening     sheetOpening
+	returning   returningState
 
 	previewCache previewWrap
 }

@@ -159,10 +159,13 @@ func (m *appModel) onOpened(msg openedMsg) tea.Cmd {
 	}
 	m.closeSheet()
 	m.notice = oneLine(r.notice)
+	m.returning.opened = m.notice
+	watch := m.watchLaunch(r.launch)
 	if r.run == nil {
-		return nil
+		return watch
 	}
-	return tea.Exec(r.run, func(err error) tea.Msg { return nil })
+	// The terminal is taken first; ticks wait until it is back.
+	return tea.Batch(tea.Exec(r.run, func(err error) tea.Msg { return terminalBackMsg{err: err, failed: r.failed} }), watch)
 }
 
 func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
