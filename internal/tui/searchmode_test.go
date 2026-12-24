@@ -47,7 +47,7 @@ func TestContentSearchRunsOutsideTheUpdateLoop(t *testing.T) {
 	}
 	m.Update(cmd())
 	view = m.View().Content
-	if strings.Contains(view, "Searching…") || !strings.Contains(view, "1 matches") {
+	if strings.Contains(view, "Searching…") || !strings.Contains(view, "1 match") || strings.Contains(view, "1 matches") {
 		t.Errorf("results not shown:\n%s", view)
 	}
 }

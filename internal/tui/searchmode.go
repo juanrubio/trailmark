@@ -508,7 +508,9 @@ func (m *appModel) viewSearch(w, h int) string {
 		if g.field != "" {
 			meta += " · matched in " + g.field
 		}
-		if g.count > 0 {
+		if g.count == 1 {
+			meta += " · 1 match"
+		} else if g.count > 1 {
 			meta += fmt.Sprintf(" · %d matches", g.count)
 		}
 		lines = append(lines, m.styles().heading.Render(truncate(title, w)), m.styles().muted.Render(truncate(meta, w)))
