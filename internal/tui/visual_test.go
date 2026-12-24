@@ -22,11 +22,20 @@ func TestVisualFrameDimensions(t *testing.T) {
 		if plain[y+1] != strings.Repeat(" ", x)+strings.Repeat("─", iw)+strings.Repeat(" ", x) {
 			t.Error("header rule width")
 		}
-		if iw >= 110 && !strings.Contains(plain[y+ih-2], strings.Repeat("─", iw)) {
-			t.Error("footer not pinned")
+		// The footer is pinned to the bottom: a full-width rule, then
+		// only key hints, ending with Quit on the last inner row.
+		footer := y + ih - 1
+		for footer > y+1 && !strings.Contains(plain[footer], strings.Repeat("─", iw)) {
+			if strings.TrimSpace(plain[footer]) == "" {
+				t.Errorf("%v: blank row in the footer", size)
+			}
+			footer--
+		}
+		if footer <= y+1 || footer < y+ih-4 || !strings.Contains(plain[y+ih-1], "q Quit") {
+			t.Errorf("%v: footer not pinned", size)
 		}
 		if m.isWide() {
-			for _, line := range plain[y+2 : y+ih-2] {
+			for _, line := range plain[y+2 : footer] {
 				if []rune(line)[x+iw*45/100+1] != '│' {
 					t.Errorf("missing divider: %q", line)
 					break

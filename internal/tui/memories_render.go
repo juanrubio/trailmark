@@ -106,15 +106,7 @@ func (m *appModel) memFooter(w int) string {
 		lines = append(lines, m.styles().path.Render("Search content: "+st.searchQuery+"_  (")+m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel")+m.styles().path.Render(")"))
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	if w >= 110 {
-		lines = append(lines,
-			truncate(m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches"), w),
-			truncate(m.shortcutHints("  ", "h", "Harness", "p", "Project", "a", "Categories", "v", "Raw/rendered", "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions"), w))
-	} else {
-		lines = append(lines,
-			truncate(m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Open", "/", "Filter", "s", "Search"), w),
-			truncate(m.shortcutHints("  ", "h", "Harness", "p", "Project", "a", "Categories", "v", "Raw", "m", "Sessions", "Esc", "Back"), w))
-	}
+	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", "Raw/rendered", "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", "Back")...)
 	return m.rule(w) + "\n" + m.footerLines(lines, w)
 }
 
