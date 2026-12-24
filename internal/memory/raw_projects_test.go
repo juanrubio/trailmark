@@ -65,3 +65,21 @@ func TestExcludingAProjectHidesItsRawThread(t *testing.T) {
 		t.Errorf("other threads must stay: %v", rawByThread(cat))
 	}
 }
+
+func TestHeadingsInsideARawThreadDoNotSplitIt(t *testing.T) {
+	mem := filepath.Join(t.TempDir(), "memories")
+	writeFile(t, filepath.Join(mem, "raw_memories.md"), "# Raw\n\n## Thread `t-1`\n\nfirst\n\n"+
+		"## Threading model\n\nleftover\n\n## Thread safety of `Pool`\n\nalsoleft\n\n"+
+		"## thread `t-2`\n\nother thread\n")
+	writeFile(t, filepath.Join(mem, "rollout_summaries", "one.md"), "thread_id: t-1\ncwd: /work/secret\n\n# One\n")
+	roots := []memory.Root{{Provider: model.ProviderCodex, Path: mem}}
+	cat := load(t, memory.Options{Roots: roots, Excluded: func(p string) bool { return p == "/work/secret" }})
+	for _, text := range []string{"first", "leftover", "alsoleft"} {
+		if len(memory.Search(cat, text, memory.Filter{})) != 0 {
+			t.Errorf("%q of the excluded thread is still visible", text)
+		}
+	}
+	if _, ok := rawByThread(cat)["t-2"]; !ok {
+		t.Errorf("the next thread must start its own section: %v", rawByThread(cat))
+	}
+}

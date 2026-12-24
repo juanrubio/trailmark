@@ -208,8 +208,9 @@ written, and no git command is run against a memory store.
   (evidence `rollout-header`), or stays Unknown.
 - **`memory_summary.md`** is the *overview*: split at H2, labelled
   global rather than assigned to one project.
-- **`raw_memories.md`** is *raw*: split at `## Thread` headings, with
-  the thread ID read from the heading's backticks. A section takes the
+- **`raw_memories.md`** is *raw*: split at headings of the form
+  ``## Thread `<id>` ``, with the thread ID read from the backticks; any
+  other heading stays part of the thread it is in. A section takes the
   recorded cwd of the rollout summaries with exactly that thread ID in
   the same memory root (evidence `rollout-header`); if they disagree,
   or there is none, it stays Unknown.

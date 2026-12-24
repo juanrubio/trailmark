@@ -255,6 +255,11 @@ func parseRecordedAt(v string) *time.Time {
 	return nil
 }
 
+// rawThreadRe is the heading that opens a thread in raw_memories.md:
+// "Thread" and the backticked ID. Other headings belong to the thread
+// they are in, so that they share its project.
+var rawThreadRe = regexp.MustCompile("(?i)^thread\\s+`[^`\\s]+`")
+
 var backtickRe = regexp.MustCompile("`([^`]+)`")
 
 func parseCodexDoc(path, root string, kind codexKind, opts Options) (Document, []Entry) {
@@ -314,9 +319,7 @@ func parseCodexDoc(path, root string, kind codexKind, opts Options) (Document, [
 		}
 	case kindRaw:
 		doc.Title = firstNonEmpty(firstH1(lines), baseNoExt(path))
-		for _, s := range splitAt(lines, 2, func(h string) bool {
-			return strings.HasPrefix(strings.ToLower(h), "thread")
-		}) {
+		for _, s := range splitAt(lines, 2, rawThreadRe.MatchString) {
 			e := base
 			e.ID = ids.next(s.headingPath)
 			e.Title = firstNonEmpty(s.title, baseNoExt(path))
