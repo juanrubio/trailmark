@@ -138,6 +138,7 @@ type appModel struct {
 	filterText             string
 	filterPrev             string
 	filterSelPrev          int
+	filterPathPrev         string // the session selected before the filter
 	projectRoot            string
 	projectRootSet         bool
 	launch                 pathInfo // the launch directory's repository
