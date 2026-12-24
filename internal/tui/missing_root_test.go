@@ -32,7 +32,7 @@ func TestSettingsListsAndRemovesAMissingDefaultRoot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b := &settingsBackend{cfg: cfg, ix: ix, scanner: &scan.Scanner{Index: ix, Config: cfg, Adapters: scan.DefaultAdapters(home)}}
+		b := &settingsBackend{cfg: cfg, ix: ix, scanner: &scan.Scanner{Index: ix, Config: cfg, Adapters: scan.DefaultAdapters()}}
 		if _, err := b.scanner.Scan(ctx); err != nil {
 			t.Fatal(err)
 		}

@@ -52,7 +52,7 @@ func newScanner(ix *index.Index, cfg *config.Config) *scan.Scanner {
 		Adapters: map[model.Provider]adapter.Adapter{
 			model.ProviderClaudeCode: claudecode.Adapter{},
 			model.ProviderCodex:      codex.Adapter{},
-			model.ProviderAgy:        agy.New(""),
+			model.ProviderAgy:        agy.Adapter{},
 		},
 		Config: cfg,
 	}

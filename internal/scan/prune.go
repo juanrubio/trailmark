@@ -2,18 +2,15 @@ package scan
 
 import (
 	"context"
-	"math"
+
+	"github.com/juanrubio/trailmark/internal/index"
 )
 
-// prune deletes the rows this scan did not visit that are excluded, or
+// prune deletes the rows, of those indexed before the walk, this scan did not visit that are excluded, or
 // whose absence is established: outside everything unreadable, and
 // either under a covered location or left over after a scan with no
 // failures, when every configured root and link has been listed.
-func (sc *Scanner) prune(ctx context.Context, covered []string, seen map[string]bool, stats *Stats) error {
-	rows, err := sc.Index.ListSessions(ctx, math.MaxInt32)
-	if err != nil {
-		return err
-	}
+func (sc *Scanner) prune(ctx context.Context, rows []index.SessionRow, covered []string, seen map[string]bool, stats *Stats) error {
 	for _, row := range rows {
 		path := row.SourcePath
 		if seen[path] {

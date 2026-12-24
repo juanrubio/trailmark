@@ -1,13 +1,12 @@
 package scan
 
 import (
-	"context"
-	"math"
 	"path/filepath"
 	"slices"
 
 	"github.com/juanrubio/trailmark/internal/adapter"
 	"github.com/juanrubio/trailmark/internal/adapter/codex"
+	"github.com/juanrubio/trailmark/internal/index"
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
@@ -17,10 +16,10 @@ import (
 // thread changes only the names file, so those logs must be reparsed
 // although they are unchanged. A names file that cannot be read is
 // listed in stats.FailedRoots, and indexed titles are then kept.
-func (sc *Scanner) reloadThreadNames(ctx context.Context, stats *Stats) (adapter.Adapter, map[string]bool, error) {
+func (sc *Scanner) reloadThreadNames(rows []index.SessionRow, stats *Stats) (adapter.Adapter, map[string]bool) {
 	ad, ok := sc.Adapters[model.ProviderCodex].(codex.Adapter)
 	if !ok {
-		return sc.Adapters[model.ProviderCodex], nil, nil
+		return sc.Adapters[model.ProviderCodex], nil
 	}
 	names := map[string]string{}
 	var failed []string
@@ -38,10 +37,6 @@ func (sc *Scanner) reloadThreadNames(ctx context.Context, stats *Stats) (adapter
 			names[id] = name
 		}
 	}
-	rows, err := sc.Index.ListSessions(ctx, math.MaxInt32)
-	if err != nil {
-		return nil, nil, err
-	}
 	stale := map[string]bool{}
 	for _, row := range rows {
 		if row.Provider != model.ProviderCodex {
@@ -56,5 +51,5 @@ func (sc *Scanner) reloadThreadNames(ctx context.Context, stats *Stats) (adapter
 	}
 	stats.FailedRoots = append(stats.FailedRoots, failed...)
 	ad.ThreadNames = names
-	return ad, stale, nil
+	return ad, stale
 }

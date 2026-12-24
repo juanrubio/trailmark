@@ -154,7 +154,7 @@ func TestBrainLayoutSummariesAnnotationsAndDedup(t *testing.T) {
 	childFull := writeTranscript(childID, "transcript_full.jsonl", string(sample))
 	annOnlyCompact := writeTranscript(annOnlyID, "transcript.jsonl", string(sample))
 
-	ad := agy.New("")
+	ad := agy.Adapter{}
 
 	// Canonical full transcript parses with summary metadata.
 	s, err := ad.ParseFile(context.Background(), parentFull)

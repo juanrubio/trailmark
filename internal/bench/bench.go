@@ -216,9 +216,7 @@ func Measure(ctx context.Context, c *Corpus, indexPath string) (*Results, error)
 		{Provider: model.ProviderClaudeCode, Path: c.ClaudeRoot},
 		{Provider: model.ProviderCodex, Path: c.CodexRoot},
 	}}
-	scanner := &scan.Scanner{Index: ix, Adapters: scan.DefaultAdapters(os.TempDir()), Config: cfg}
-	// DefaultAdapters takes a home dir for provider side files; bench
-	// fixtures have none.
+	scanner := &scan.Scanner{Index: ix, Adapters: scan.DefaultAdapters(), Config: cfg}
 	start := time.Now()
 	if _, err := scanner.Scan(ctx); err != nil {
 		return nil, err
