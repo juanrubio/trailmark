@@ -129,7 +129,8 @@ not claimed to be redacted by a project exclusion — exclude the
 file or root instead.
 Changes take effect on the next explicit `R` refresh in Memories.
 Memory files are opened read-only with a 2 MiB per-file cap; larger
-files show a visible truncated state and their readable prefix.
+files show a visible truncated state and their readable prefix, ending
+on a whole character.
 
 ## First-run indexing
 
