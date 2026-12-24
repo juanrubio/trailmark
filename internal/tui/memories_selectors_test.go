@@ -238,6 +238,129 @@ func TestMemoriesProjectSelectorKeepsACarriedScopeWithoutMemories(t *testing.T) 
 	}
 }
 
+// A repository with memories in one directory has one row. A scope for
+// that directory is the same choice, not a second row that looks alike.
+func TestMemoriesProjectSelectorListsTheCarriedDirectoryOnce(t *testing.T) {
+	f := newRepoFixture(t)
+	repo := repoScope + config.Canonical(f.app+"/.git")
+	for _, tc := range []struct {
+		name, scope string
+		dirs        []string
+		want        string // rows after Current project
+	}{
+		{"main checkout", dirScope + f.app, []string{f.app}, "app 1 current|Unknown/global 2"},
+		{"worktree", dirScope + f.wt, []string{f.wt}, "app 1 current|Unknown/global 2"},
+		{"directory above the only ones", dirScope + f.wt, []string{f.wt, f.wtSub}, "app 2 current|app-feature/docs 1|Unknown/global 2"},
+		{"directory without memories", dirScope + f.sub, []string{f.app}, "api 0 current|app 1|Unknown/global 2"},
+	} {
+		m := groupedModel(t, f.plain, f, tc.dirs...)
+		m.project = tc.scope
+		openMemoriesForTest(t, m)
+		before := memoryDirs(m, f)
+		send(m, "p")
+		var rows []string
+		repoRow := -1
+		for i, o := range m.selectorOptions() {
+			if o.value == repo {
+				repoRow = i
+			}
+			if o.name != "All projects" && o.name != "Current project" {
+				rows = append(rows, strings.TrimSpace(o.name+" "+itoa(o.count)+" "+o.note))
+			}
+		}
+		if got := strings.Join(rows, "|"); got != tc.want {
+			t.Errorf("%s: rows %q, want %q", tc.name, got, tc.want)
+		}
+		if _, on := currentOption(m); !on {
+			t.Errorf("%s: the cursor is not on the current row", tc.name)
+		}
+		m.selCursor = repoRow
+		m.Update(memoriesLoadedMsg{gen: m.mem.loadGen, catalog: m.mem.catalog})
+		if m.selCursor != repoRow {
+			t.Errorf("%s: a refresh moved the cursor from row %d to %d", tc.name, repoRow, m.selCursor)
+		}
+		m.selCursor = 0
+		for i, o := range m.selectorOptions() {
+			if o.note == "current" {
+				m.selCursor = i
+			}
+		}
+		m.Update(key("enter"))
+		if got := memoryDirs(m, f); got != before {
+			t.Errorf("%s: choosing the current row lists %q, before %q", tc.name, got, before)
+		}
+	}
+}
+
+// The main checkout has no memories, but its path is also how the
+// repository's row is shown.
+func TestMemoriesRefreshKeepsRowsWithOnePathApart(t *testing.T) {
+	f := newRepoFixture(t)
+	m := groupedModel(t, f.plain, f, f.wt, f.wtSub)
+	m.project = dirScope + f.app
+	openMemoriesForTest(t, m)
+	send(m, "p")
+	options := m.selectorOptions()
+	for i, o := range options {
+		m.selCursor = i
+		m.Update(memoriesLoadedMsg{gen: m.mem.loadGen, catalog: m.mem.catalog})
+		if m.selCursor != i {
+			t.Errorf("a refresh moved the cursor from %q (%s) to row %d of %q", o.name, o.label, m.selCursor, optionLabels(m))
+		}
+	}
+}
+
+func TestMemoriesProjectSelectorCountsAndOrder(t *testing.T) {
+	f := newRepoFixture(t)
+	m := groupedModel(t, f.app, f, f.clone, f.app, f.sub, f.plain)
+	m.mem = nil
+	openMemoriesForTest(t, m)
+	send(m, "p")
+	var rows []string
+	for _, o := range m.selectorOptions() {
+		if !o.sub {
+			rows = append(rows, o.name+" "+itoa(o.count)+" "+strings.TrimPrefix(o.label, f.base+"/"))
+		}
+	}
+	// The fixture's first directory is the newest.
+	want := "All projects 6 All projects|Current project 2 Current project|app 1 clone/app|app 2 app|plain 1 plain|Unknown/global 2 Unknown/global"
+	if got := strings.Join(rows, "|"); got != want {
+		t.Errorf("rows\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestMemoriesHarnessCountsIgnoreTheTextFilter(t *testing.T) {
+	m, _ := memTestModel(t)
+	openMemoriesForTest(t, m)
+	send(m, "h")
+	before := strings.Join(optionLabels(m), "|")
+	m.Update(key("esc"))
+	send(m, "/")
+	typeKeys(m, "zzz-matches-nothing")
+	m.Update(key("enter"))
+	if n := len(m.mem.visibleEntries()); n != 0 {
+		t.Fatalf("the filter still lists %d entries", n)
+	}
+	send(m, "h")
+	if got := strings.Join(optionLabels(m), "|"); got != before {
+		t.Errorf("with a filter: %s, want %s", got, before)
+	}
+}
+
+// The panel must have a line for every row that fits, whatever the
+// session list holds.
+func TestMemoriesProjectSelectorShowsEveryRow(t *testing.T) {
+	f := newRepoFixture(t)
+	m := groupedModel(t, f.app, f, allFixtureDirs(f)...)
+	m.sessions = nil
+	openMemoriesForTest(t, m)
+	send(m, "p")
+	view := ansi.Strip(m.View().Content)
+	if got, want := strings.Count(view, " memor"), len(m.selectorOptions()); got != want {
+		t.Errorf("%d of %d rows are visible:\n%s", got, want, view)
+	}
+}
+
 func TestMemoriesSelectorsWhileLoading(t *testing.T) {
 	m := testModel(t)
 	m.width, m.height = 80, 24

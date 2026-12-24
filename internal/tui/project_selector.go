@@ -3,8 +3,8 @@ package tui
 import (
 	"iter"
 	"path/filepath"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -101,29 +101,39 @@ func (m *appModel) projectSelectorOpen() bool {
 }
 
 // highlightedProject identifies the selector row under the cursor.
-func (m *appModel) highlightedProject() string {
+func (m *appModel) highlightedProject() projectRow {
 	if !m.projectSelectorOpen() {
-		return ""
+		return projectRow{}
 	}
 	options := m.selectorOptions()
 	if m.selCursor < 0 || m.selCursor >= len(options) {
-		return ""
+		return projectRow{}
 	}
-	o := options[m.selCursor]
-	return o.label + "\x00" + strconv.FormatBool(o.sub)
+	return options[m.selCursor].row()
 }
 
+// projectRow identifies a row of a project selector. Regrouping can turn
+// a directory into a repository, which changes the value alone.
+type projectRow struct {
+	value, label string
+	sub          bool
+}
+
+func (o selectorOption) row() projectRow { return projectRow{o.value, o.label, o.sub} }
+
 // highlightProject puts the cursor back on a row after regrouping.
-func (m *appModel) highlightProject(id string) {
-	if id == "" {
+func (m *appModel) highlightProject(row projectRow) {
+	if row == (projectRow{}) {
 		return
 	}
 	options := m.selectorOptions()
-	for i, o := range options {
-		if o.label+"\x00"+strconv.FormatBool(o.sub) == id {
-			m.selCursor = i
-			return
-		}
+	i := slices.IndexFunc(options, func(o selectorOption) bool { return o.row() == row })
+	if i < 0 {
+		i = slices.IndexFunc(options, func(o selectorOption) bool { return o.label == row.label && o.sub == row.sub })
+	}
+	if i >= 0 {
+		m.selCursor = i
+		return
 	}
 	m.selCursor = max(0, min(m.selCursor, len(options)-1))
 }
@@ -170,10 +180,7 @@ func (m *appModel) groupProjects(uses iter.Seq2[string, time.Time]) []projectGro
 		if !ok {
 			dir = &projectEntry{path: cwd}
 			dirs[cwd] = dir
-			key := cwd // no repository starts with repoScope
-			if repo := m.paths[cwd].repo; repo != "" {
-				key = repoScope + repo
-			}
+			key := m.projectKey(cwd)
 			if members[key] == nil {
 				keys = append(keys, key)
 			}
@@ -190,6 +197,15 @@ func (m *appModel) groupProjects(uses iter.Seq2[string, time.Time]) []projectGro
 	}
 	sort.SliceStable(out, func(i, j int) bool { return newerProject(out[i].projectEntry, out[j].projectEntry) })
 	return out
+}
+
+// projectKey names the project of a directory: its repository, or the
+// directory itself. No directory starts with repoScope.
+func (m *appModel) projectKey(cwd string) string {
+	if repo := m.paths[cwd].repo; repo != "" {
+		return repoScope + repo
+	}
+	return cwd
 }
 
 func newerProject(a, b projectEntry) bool {

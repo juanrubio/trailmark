@@ -66,7 +66,9 @@ func (m *appModel) memProjectOptions() []selectorOption {
 		first = append(first, option("current", "Current project", "", m.memScopeCount("current")))
 	}
 	// A scope carried from Sessions may have no memories, and so no row.
-	if current != "" && current != "current" && current != memUnknown && !listsScope(groups, current) {
+	if row := m.listedScope(groups, current); row != "" {
+		current = row
+	} else if current != "" && current != "current" && current != memUnknown {
 		path := m.scopePath(current)
 		carried := option(current, m.scopeLabel(current), oneLine(shortenHome(path, m.home)), m.memScopeCount(current))
 		carried.label = path
@@ -85,7 +87,35 @@ func (m *appModel) memProjectOptions() []selectorOption {
 	return out
 }
 
-func listsScope(groups []projectGroup, scope string) bool {
+// listedScope is the row standing for a scope: its own, or the project's
+// when that lists the same memories. It is "" when there is none.
+func (m *appModel) listedScope(groups []projectGroup, scope string) string {
+	if hasRow(groups, scope) {
+		return scope
+	}
+	if m.mem.catalog == nil || !strings.HasPrefix(scope, dirScope) {
+		return ""
+	}
+	project, count := "", 0
+	for _, e := range m.mem.catalog.Entries {
+		if e.ProjectCWD == "" || !m.inScope(scope, e.ProjectCWD) {
+			continue
+		}
+		key := m.projectKey(e.ProjectCWD)
+		if count++; count > 1 && key != project {
+			return ""
+		}
+		project = key
+	}
+	for _, g := range groups {
+		if g.value == project && g.count == count {
+			return project
+		}
+	}
+	return ""
+}
+
+func hasRow(groups []projectGroup, scope string) bool {
 	for _, g := range groups {
 		if g.value == scope {
 			return true
