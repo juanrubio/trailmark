@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/juanrubio/trailmark/internal/config"
@@ -22,8 +23,7 @@ var Version = "dev"
 // IsTerminal reports whether f is an interactive terminal. It is a
 // variable so tests can simulate piped output.
 var IsTerminal = func(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(f.Fd())
 }
 
 // NewRootCmd builds the root command. A terminal launch opens the

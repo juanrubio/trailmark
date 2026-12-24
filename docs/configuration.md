@@ -260,7 +260,8 @@ The index lives at `$XDG_DATA_HOME/trailmark/index.db` (usually
 `~/.local/share/trailmark/index.db`); `TRAILMARK_DATA_DIR` overrides
 the data directory. The directory is created `0700` and the database
 file, with its `-wal` and `-shm` sidecars, `0600`; files left readable by
-an earlier version are restricted at the next start. An index written by an earlier build is
+an earlier version are restricted at the next start. A relative data
+directory is taken from the directory Trailmark is started in. An index written by an earlier build is
 upgraded once, on first open, from the text it already holds; no source
 log is read again. A large index can take a while to upgrade, and
 Trailmark says so before the interface appears. If the upgrade fails, for example on
