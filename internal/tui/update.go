@@ -163,12 +163,7 @@ func (m *appModel) onScanDone(msg scanDoneMsg) {
 	}
 	m.removeAbsentSessions(msg.sessions)
 	m.refreshScannedDetail()
-	if sessionsSignature(msg.sessions) != sessionsSignature(m.sessions) {
-		m.pending = msg.sessions
-		m.hasPending = true
-	} else {
-		m.pending, m.hasPending = nil, false
-	}
+	m.takeScanned(msg.sessions)
 	if refreshRequested {
 		m.finishRefresh()
 	}
