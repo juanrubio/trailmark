@@ -17,6 +17,9 @@ import (
 type claudeStore struct {
 	memDir     string // canonical memory directory
 	projectDir string // canonical parent (project) directory
+	// loose marks a root read because it holds notes directly; the
+	// Claude project folders in it are not part of it.
+	loose bool
 }
 
 // claudeStores classifies a Claude root: a direct memory directory,
@@ -65,9 +68,58 @@ func claudeStores(root string) (stores, linked []claudeStore, err error) {
 		return stores, linked, nil
 	}
 	if hasMarkdown {
-		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, linked, nil
+		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root), loose: true}}, linked, nil
 	}
 	return nil, linked, nil
+}
+
+// covers reports whether the walk of the store reaches path, a
+// location inside memDir.
+func (s claudeStore) covers(path string) bool {
+	if !s.loose {
+		return true
+	}
+	rel, err := filepath.Rel(s.memDir, path)
+	if err != nil {
+		return true
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	return !isClaudeProjectFolder(filepath.Join(s.memDir, first))
+}
+
+// isClaudeProjectFolder reports whether dir is a folder named like
+// an encoded absolute path or holding session logs. It only lists
+// names; no log is opened.
+func isClaudeProjectFolder(dir string) bool {
+	// The name decides first, so that a folder that cannot be listed
+	// is still left alone.
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return false
+	}
+	if strings.HasPrefix(filepath.Base(dir), "-") {
+		return true
+	}
+	entries, err := os.ReadDir(dir)
+	return err == nil && slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".jsonl")
+	})
+}
+
+// files collects the Markdown of the store, as collectMarkdown does.
+func (s claudeStore) files() (files, outside, links []string, err error) {
+	if !s.loose {
+		return collectMarkdown(s.memDir, s.memDir, nil, nil)
+	}
+	return collectMarkdown(s.memDir, s.memDir, func(path string) bool {
+		// A file link must not lead back into a project folder.
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return true
+		}
+		target, err := filepath.EvalSymlinks(path)
+		return err != nil || s.covers(target)
+	}, func(sub string) bool {
+		return filepath.Dir(sub) == s.memDir && !s.covers(sub)
+	})
 }
 
 func (s claudeStore) project(ctx context.Context, opts Options) (cwd, evidence string) {
@@ -267,11 +319,16 @@ func loadClaude(ctx context.Context, cat *Catalog, root string, opts Options) (s
 		// into another's would otherwise import that project's
 		// content under this store's project association and
 		// bypass its project exclusion.
-		files, outside, links, err := collectMarkdown(store.memDir, store.memDir, nil)
+		files, outside, links, err := store.files()
 		if err != nil && note == "" {
 			note = err.Error()
 		}
 		for _, p := range links {
+			// A link into a project folder left out of the walk is
+			// not named: its target is not part of this source.
+			if target, err := filepath.EvalSymlinks(p); err == nil && withinRoot(store.memDir, target) && !store.covers(target) {
+				continue
+			}
 			skip(p, store.memDir, claudeLinkAdvice)
 		}
 		for _, p := range outside {

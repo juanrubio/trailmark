@@ -89,7 +89,8 @@ that exist:
 
 - Each effective Claude Code session root (a `projects` directory) is
   read for `*/memory` stores; a directory whose name is `memory`, or
-  that directly contains Markdown notes, is read as a store itself.
+  that directly contains Markdown notes, is read as a store itself,
+  leaving out any Claude project folders in it.
 - Each effective Codex session root maps to its sibling `memories`
   directory (`~/.codex/sessions` → `~/.codex/memories`); a Codex home
   directory is accepted and its `memories/` subdirectory is used.
