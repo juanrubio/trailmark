@@ -124,6 +124,7 @@ func Run(ctx context.Context, deps Deps) error {
 		around:            deps.Index.TranscriptAround,
 		inSession:         deps.Index.SearchInSession,
 		content:           deps.Index.SearchContentScoped,
+		marks:             deps.Index.MarkMatches,
 		caps: map[model.Provider]model.Capability{
 			model.ProviderClaudeCode: claudecode.Adapter{}.Capability(),
 			model.ProviderCodex:      codex.Adapter{}.Capability(),

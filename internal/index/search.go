@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/juanrubio/trailmark/internal/model"
 )
@@ -77,36 +79,121 @@ func (ix *Index) TranscriptAround(ctx context.Context, sourcePath string, seq, b
 
 // BuildMatch converts a user query into an FTS5 MATCH expression.
 // Unquoted words become ANDed literal terms; double-quoted spans
-// become phrases. Every token is quoted so user input cannot alter
-// FTS syntax, and path-like queries keep working as token sequences.
+// become phrases. A term of two or more characters also matches
+// longer words that start with it; one that splits into several
+// tokens, such as a path, stays a phrase whose last token does so.
+// Every term is quoted so user input cannot alter FTS syntax, and
+// control characters are dropped, as SQLite stops reading at NUL.
 func BuildMatch(query string) string {
 	var terms []string
 	var cur strings.Builder
 	inQuote := false
 	flush := func() {
 		if cur.Len() > 0 {
-			terms = append(terms, `"`+strings.ReplaceAll(cur.String(), `"`, `""`)+`"`)
+			term := `"` + strings.ReplaceAll(cur.String(), `"`, `""`) + `"`
+			if !inQuote && utf8.RuneCountInString(cur.String()) >= 2 {
+				term += "*"
+			}
+			terms = append(terms, term)
 			cur.Reset()
 		}
 	}
 	for _, r := range query {
 		switch {
 		case r == '"':
-			if inQuote {
-				flush()
-				inQuote = false
-			} else {
-				flush()
-				inQuote = true
-			}
+			flush()
+			inQuote = !inQuote
 		case !inQuote && (r == ' ' || r == '\t'):
 			flush()
-		default:
+		case !unicode.IsControl(r):
 			cur.WriteRune(r)
 		}
 	}
 	flush()
 	return strings.Join(terms, " ")
+}
+
+// MatchStart and MatchEnd surround matched text in snippets and
+// marked messages. They are noncharacters, so log text does not
+// carry them.
+const (
+	MatchStart = "\uFDD0"
+	MatchEnd   = "\uFDD1"
+)
+
+// MarkMatches returns, for the messages of one session between two
+// seq numbers that match the query, their text with every match
+// marked. SQLite does the marking, so highlighting agrees with the
+// search. Only those messages are tokenized again, in a throwaway
+// table: highlighting against the whole index costs seconds for a
+// short prefix, and this runs while the transcript is drawn.
+func (ix *Index) MarkMatches(ctx context.Context, sourcePath, query string, from, to int) (map[int]string, error) {
+	match := BuildMatch(query)
+	if match == "" {
+		return nil, nil
+	}
+	messages, err := ix.messageTexts(ctx, sourcePath, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out, err := markTexts(ctx, match, messages)
+	if err != nil {
+		return nil, fmt.Errorf("mark matches: %w", err)
+	}
+	return out, nil
+}
+
+func (ix *Index) messageTexts(ctx context.Context, sourcePath string, from, to int) (map[int]string, error) {
+	rows, err := ix.reader.QueryContext(ctx,
+		`SELECT seq, text FROM messages WHERE source_path = ? AND seq BETWEEN ? AND ?`, sourcePath, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("load messages to mark: %w", err)
+	}
+	return scanTexts(rows)
+}
+
+func scanTexts(rows *sql.Rows) (map[int]string, error) {
+	defer rows.Close()
+	out := map[int]string{}
+	for rows.Next() {
+		var seq int
+		var text string
+		if err := rows.Scan(&seq, &text); err != nil {
+			return nil, fmt.Errorf("scan message: %w", err)
+		}
+		out[seq] = text
+	}
+	return out, rows.Err()
+}
+
+// markTexts marks the matches in texts keyed by seq, using a private
+// in-memory table with the tokenizer of the search table.
+func markTexts(ctx context.Context, match string, texts map[int]string) (map[int]string, error) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1) // each connection has its own memory database
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, ftsTable); err != nil {
+		return nil, err
+	}
+	for seq, text := range texts {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages_fts(rowid, text) VALUES(?, ?)`, seq, text); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT rowid, highlight(messages_fts, 0, '`+MatchStart+`', '`+MatchEnd+`')
+		FROM messages_fts WHERE messages_fts MATCH ?`, match)
+	if err != nil {
+		return nil, err
+	}
+	return scanTexts(rows)
 }
 
 // SearchInSession returns the seq numbers of messages in one session
@@ -116,8 +203,16 @@ func (ix *Index) SearchInSession(ctx context.Context, sourcePath, query string) 
 	if match == "" {
 		return nil, nil
 	}
-	rows, err := ix.reader.QueryContext(ctx, `SELECT seq FROM messages_fts
-		WHERE messages_fts MATCH ? AND source_path = ? ORDER BY seq ASC`, match, sourcePath)
+	// Filtering on the search table's source_path would read the
+	// text of every match in the index, so narrow by rowid and take
+	// the rest from messages. MATERIALIZED runs the match once; a
+	// lookup per message would rebuild a prefix term each time.
+	const ids = ` FROM messages WHERE source_path = ?)`
+	rows, err := ix.reader.QueryContext(ctx, `WITH hits AS MATERIALIZED (
+			SELECT rowid AS id FROM messages_fts WHERE messages_fts MATCH ?
+			AND rowid BETWEEN (SELECT min(id)`+ids+` AND (SELECT max(id)`+ids+`)
+		SELECT m.seq FROM hits JOIN messages m ON m.id = hits.id
+		WHERE m.source_path = ? ORDER BY m.seq ASC`, match, sourcePath, sourcePath, sourcePath)
 	if err != nil {
 		return nil, fmt.Errorf("search in session: %w", err)
 	}
@@ -145,7 +240,7 @@ type ContentGroup struct {
 // bound values; each extra chunk repeats the full match.
 const maxSearchPaths = 30000
 
-// scoredHit is a hit plus the rowid its snippet is fetched by.
+// scoredHit is a hit plus the rowid its snippet is matched to.
 type scoredHit struct {
 	SearchHit
 	id int64
@@ -159,7 +254,7 @@ type foundGroup struct {
 // SearchContentScoped searches message text across the given
 // sessions only. One pass over the matches gives each session its
 // exact count and three best hits, so repetitive sessions cannot
-// hide others; snippets are then fetched by rowid for the groups
+// hide others; a second pass then adds the snippets of the groups
 // returned. Ranking buckets bm25 scores so near-equal relevance
 // counts as comparable: conversation groups then beat tool-only
 // groups, exact rank orders within a bucket, and recency breaks
@@ -256,10 +351,12 @@ func matchGroups(ctx context.Context, tx *sql.Tx, match string, paths []string) 
 	return out, nil
 }
 
-// snippetQuery takes the match followed by n rowids.
+// snippetQuery takes the match followed by n rowids. The unary plus
+// keeps the rowids from FTS5, which would otherwise be positioned
+// once per id; for a prefix term that is far slower than one pass.
 func snippetQuery(n int) string {
-	return `SELECT rowid, snippet(messages_fts, 0, '[', ']', '…', 12)
-		FROM messages_fts WHERE messages_fts MATCH ? AND rowid IN (` + placeholders(n) + `)`
+	return `SELECT rowid, snippet(messages_fts, 0, '` + MatchStart + `', '` + MatchEnd + `', '…', 12)
+		FROM messages_fts WHERE messages_fts MATCH ? AND +rowid IN (` + placeholders(n) + `)`
 }
 
 // addSnippets fills in the snippets of the returned groups' hits.

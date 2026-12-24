@@ -85,7 +85,8 @@ func send(m *appModel, s string) {
 	_, cmd := m.Update(key(s))
 	// Content search, cache clearing and copying run as commands;
 	// deliver their results.
-	if cmd != nil && (m.clearing || m.copying || m.search != nil && m.search.running) {
+	if cmd != nil && (m.clearing || m.copying ||
+		m.search != nil && m.search.running || m.transcript != nil && m.transcript.marking) {
 		m.Update(cmd())
 	}
 }

@@ -110,14 +110,17 @@ func TestSearchDescribesEveryGroupBesideARepetitiveSession(t *testing.T) {
 	if g := groups[1]; g.Count != 5100 || len(g.Hits) != 3 {
 		t.Errorf("loud group: count %d, %d hits", g.Count, len(g.Hits))
 	}
-	if g := groups[0]; g.Row.SourcePath != quiet.SourcePath || g.Count != 1 || len(g.Hits) != 1 || !strings.Contains(g.Hits[0].Snippet, "[needle]") {
+	if g := groups[0]; g.Row.SourcePath != quiet.SourcePath || g.Count != 1 || len(g.Hits) != 1 || !strings.Contains(g.Hits[0].Snippet, MatchStart+"needle"+MatchEnd) {
 		t.Errorf("quiet group lost its row or snippet: %+v", g)
 	}
 }
 
-// Snippets are looked up by the ids of hits already found: the plan's
-// virtual table index string then carries a rowid constraint.
-func TestSnippetsAreFetchedByRowid(t *testing.T) {
+// The snippets of all returned hits come from one pass over the
+// match. Handing FTS5 the rowids would position it once per hit, and
+// each positioning of a prefix term rebuilds its whole posting list.
+// The plan's virtual table index string shows a rowid constraint as
+// "=".
+func TestSnippetsAreFetchedInOnePass(t *testing.T) {
 	ix := openInternal(t, filepath.Join(t.TempDir(), "index.db"))
 	rows, err := ix.db.Query(`EXPLAIN QUERY PLAN `+snippetQuery(3), `"needle"`, 1, 2, 3)
 	if err != nil {
@@ -133,8 +136,8 @@ func TestSnippetsAreFetchedByRowid(t *testing.T) {
 		}
 		plan += detail + "\n"
 	}
-	if !strings.Contains(plan, "VIRTUAL TABLE INDEX 0:=") {
-		t.Errorf("snippet lookup is not by rowid:\n%s", plan)
+	if !strings.Contains(plan, "VIRTUAL TABLE INDEX") || strings.Contains(plan, "=") {
+		t.Errorf("snippets are not fetched in one pass:\n%s", plan)
 	}
 }
 

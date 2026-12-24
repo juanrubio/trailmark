@@ -244,6 +244,8 @@ Transcript reading is one explicit action away from a session. Arrows and `j`/`k
 
 `/` in the transcript searches that session, shows a match count, and highlights results. `[` and `]` move through matches. Reveal a matching tool output even when tools are normally collapsed.
 
+In both transcript and cross-session search, an unquoted term of two or more characters also matches longer words that start with it (`deploy` finds *deployment*). One-character terms and double-quoted phrases match whole words exactly, and a path keeps its parts together with only the last one open-ended. Results, the passage opened from a result, and transcript search highlight what the index matched.
+
 Cross-session content search is an explicit `s` mode. Its header says **Search session content** and displays project, time, and harness scope. Results show matching snippets and open at the matching passage. Preserve the recent list's selection and filters when returning. The current selected or automatically expanded time window applies; offer All time when no match is found. The search runs in the background: results show **Searching…** until it finishes, and the interface stays usable. Esc cancels it and returns home; editing the query or broadening the scope replaces it, and results from a replaced search are never shown.
 
 Clamp scrolling to the actual beginning and end of the visible content
