@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -35,11 +36,25 @@ type searchState struct {
 	savedHarness model.Provider
 	savedSel     int
 	savedFilter  string
+	savedManual  bool // whether the time window had been chosen
+	ranScope     searchScope
+	note         string // why the last key did nothing
 	// peeking means the overview of a matched session is shown over
 	// the results, with these to put back when it closes.
 	peeking    bool
 	peekFocus  focusPane
 	peekedOpen bool
+}
+
+// searchScope is what the selectors can change about a search.
+type searchScope struct {
+	window  int
+	project string
+	harness model.Provider
+}
+
+func (m *appModel) searchScope() searchScope {
+	return searchScope{m.windowDays, m.project, m.harness}
 }
 
 // searchDoneMsg carries one finished content search.
@@ -100,6 +115,7 @@ func (m *appModel) openSearch() {
 		savedHarness: m.harness,
 		savedSel:     m.sel,
 		savedFilter:  m.filterText,
+		savedManual:  m.manualWindow,
 	}
 }
 
@@ -115,6 +131,7 @@ func (m *appModel) closeSearch() {
 	m.project = m.search.savedProject
 	m.harness = m.search.savedHarness
 	m.sel = m.search.savedSel
+	m.manualWindow = m.search.savedManual
 	m.search = nil
 	m.clampSelection()
 	m.refreshDetail()
@@ -142,7 +159,16 @@ func (m *appModel) onSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	st.note = ""
 	switch s {
+	case "w":
+		m.openSelector(selectorTime)
+	case "h":
+		m.openSelector(selectorHarness)
+	case "?":
+		m.openHelp()
+	case "c":
+		m.copySearchHit()
 	case "esc", "q":
 		m.closeSearch()
 		return m, nil
@@ -156,7 +182,7 @@ func (m *appModel) onSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		m.openSearchEntry()
-	case "/":
+	case "/", "s":
 		st.stop()
 		st.editing = true
 	case "a": // broaden: All time
@@ -194,6 +220,7 @@ func (m *appModel) runContentSearch() tea.Cmd {
 	st.cursor = 0
 	st.groups = nil
 	st.status, st.limited = "", ""
+	st.ranScope = m.searchScope()
 	query := strings.TrimSpace(st.query)
 	content := m.deps.content
 	if query == "" || content == nil {
@@ -307,6 +334,69 @@ func (m *appModel) openSearchEntry() {
 	// other matches can be stepped through.
 	m.transcript.query = st.query
 	m.runTranscriptSearch(m.transcript)
+}
+
+// rescopedSearch searches again once a selector opened from the
+// results has closed with a different scope.
+func (m *appModel) rescopedSearch() tea.Cmd {
+	st := m.search
+	if st == nil || st.peeking || !st.ran || m.overlay != overlayNone || st.ranScope == m.searchScope() {
+		return nil
+	}
+	return m.runContentSearch()
+}
+
+// copySearchHit previews the passage of the selected result, as the
+// transcript does for a message.
+func (m *appModel) copySearchHit() {
+	st := m.search
+	entries := st.entries()
+	if st.cursor < 0 || st.cursor >= len(entries) {
+		return
+	}
+	e := entries[st.cursor]
+	if e.hit < 0 {
+		st.note = "A metadata match has no passage to copy; Enter opens the session."
+		return
+	}
+	g := st.groups[e.group]
+	seq := g.hits[e.hit].Seq
+	st.note = "That passage can no longer be read from the index."
+	if m.deps.around == nil {
+		return
+	}
+	msgs, _, _, err := m.deps.around(m.ctx, g.row.SourcePath, seq, 0, 0)
+	if err != nil || len(msgs) == 0 || msgs[0].Seq != seq {
+		return
+	}
+	st.note = ""
+	item := contextItem("Copy message",
+		provenanceHeader(g.row)+"\n\n"+excerptBlock(roleLabel(msgs[0])+" message", excerptOf(msgs[0])))
+	m.copyPreview, m.copyState, m.copyScroll, m.copyReturn = &item, "", 0, "search"
+	m.overlay = overlayCopyPreview
+}
+
+// helpLines is the help text, which for search results lists their own
+// keys.
+func (m *appModel) helpLines(lines []string) []string {
+	if m.search == nil || m.search.peeking || m.transcript != nil {
+		return lines
+	}
+	return []string{
+		m.styles().heading.Render("Keys"), "",
+		"Search results:",
+		"↑↓/jk        Select a result",
+		"Enter        Open the passage or session",
+		"/ or s       Edit the query",
+		"w            Time-window selector",
+		"h            Harness selector",
+		"a            All time",
+		"P            All projects",
+		"H            All harnesses",
+		"c            Copy the passage with its source",
+		"?            This help",
+		"Esc / q      Back",
+	}
 }
 
 // openPeek shows the overview of a session matched by its metadata,
@@ -508,9 +598,9 @@ func (m *appModel) searchFooter(st *searchState) string {
 		return m.styles().path.Render("Type to edit · ") + m.shortcutHints(" · ", "Enter", "Search", "Esc", "Back")
 	}
 	w, _, _, _ := m.viewport()
-	lines := m.wrapHints(w, "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "a", "All time", "P", "All projects", "H", "All harnesses", "Esc", "Back")
-	if st.status != "" {
-		lines = append([]string{m.styles().path.Render(st.status)}, lines...)
+	lines := m.wrapHints(w, "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "w", "When", "h", "Harness", "c", "Copy", "a", "All time", "P", "All projects", "H", "All harnesses", "?", "Help", "Esc", "Back")
+	if note := cmp.Or(st.note, st.status); note != "" {
+		lines = append([]string{m.styles().path.Render(note)}, lines...)
 	}
 	return strings.Join(lines, "\n")
 }

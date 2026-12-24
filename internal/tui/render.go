@@ -484,6 +484,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"R            Refresh memories",
 		",            Sources and settings (Esc returns here)",
 	}
+	lines = m.helpLines(lines)
 	bodyH := max(1, h-1)
 	m.helpScroll = scrollStart(len(lines), m.helpScroll, bodyH)
 	end := min(len(lines), m.helpScroll+bodyH)
