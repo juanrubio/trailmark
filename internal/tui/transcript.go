@@ -396,7 +396,11 @@ func (m *appModel) transcriptFooter(t *transcriptState) string {
 		parts = append([]string{m.styles().path.Render(t.status)}, parts...)
 	}
 	if len(t.matches) > 0 {
-		parts = append([]string{m.styles().path.Render(fmt.Sprintf("%d matches", len(t.matches)))}, parts...)
+		count := "1 matching message"
+		if n := len(t.matches); n > 1 {
+			count = itoa(n) + " matching messages"
+		}
+		parts = append([]string{m.styles().path.Render(count)}, parts...)
 	}
 	return strings.Join(parts, "\n")
 }
