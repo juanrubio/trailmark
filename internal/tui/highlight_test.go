@@ -27,10 +27,10 @@ func markedModel(t *testing.T) *appModel {
 	m.deps.marks = func(context.Context, string, string, int, int) (map[int]string, error) {
 		return map[int]string{1: markedPassage}, nil
 	}
-	m.deps.content = func(context.Context, string, []string, int) ([]index.ContentGroup, error) {
+	m.deps.content = func(context.Context, string, []string, int) (index.ContentResult, error) {
 		row := fixtureSessions()[0]
 		hit := index.SearchHit{SourcePath: row.SourcePath, Seq: 1, Kind: "message", Snippet: markedPassage}
-		return []index.ContentGroup{{Row: row, Count: 1, Hits: []index.SearchHit{hit}}}, nil
+		return index.ContentResult{Groups: []index.ContentGroup{{Row: row, Count: 1, Hits: []index.SearchHit{hit}}}}, nil
 	}
 	return m
 }

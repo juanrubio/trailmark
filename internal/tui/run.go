@@ -128,7 +128,7 @@ func Run(ctx context.Context, deps Deps) error {
 		page:              deps.Index.TranscriptPage,
 		around:            deps.Index.TranscriptAround,
 		inSession:         deps.Index.SearchInSession,
-		content:           deps.Index.SearchContentScoped,
+		content:           deps.Index.SearchContentRanked,
 		marks: func(ctx context.Context, path, query string, from, to int) (map[int]string, error) {
 			return deps.Index.MarkMatches(ctx, path, query, from, to, sanitizeText)
 		},
