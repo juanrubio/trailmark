@@ -550,20 +550,6 @@ func (m *appModel) viewSearch(w, h int) string {
 	return lipgloss.JoinVertical(lipgloss.Left, header, fitPane(body, w, bodyH), footer)
 }
 
-// wrapHints lays key hints out on as many lines as width needs.
-func (m *appModel) wrapHints(width int, pairs ...string) []string {
-	var lines []string
-	for i := 0; i+1 < len(pairs); i += 2 {
-		hint := m.shortcutHints("", pairs[i], pairs[i+1])
-		if n := len(lines); n > 0 && lipgloss.Width(lines[n-1])+2+lipgloss.Width(hint) <= width {
-			lines[n-1] += "  " + hint
-		} else {
-			lines = append(lines, hint)
-		}
-	}
-	return lines
-}
-
 // aroundMatch drops the start of a snippet when its first match would
 // not fit in width, keeping some of the text that leads to it.
 func aroundMatch(snippet string, width int) string {
@@ -621,7 +607,7 @@ func (m *appModel) searchFooter(st *searchState) string {
 		return m.styles().path.Render("Type to edit · ") + m.shortcutHints(" · ", "Enter", "Search", "Esc", "Back")
 	}
 	w, _, _, _ := m.viewport()
-	lines := m.wrapHints(w, "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "w", "When", "h", "Harness", "c", "Copy", "a", "All time", "P", "All projects", "H", "All harnesses", "?", "Help", "Esc", "Back")
+	lines := m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "/", "Edit query", "w", "When", "h", "Harness", "c", "Copy", "a", "All time", "P", "All projects", "H", "All harnesses", "?", "Help", "Esc", "Back")
 	if note := cmp.Or(st.note, st.status); note != "" {
 		lines = append([]string{m.styles().path.Render(note)}, lines...)
 	}

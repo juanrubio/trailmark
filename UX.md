@@ -221,7 +221,7 @@ Show only relevant keys in each view, with full help available through `?`. Key 
 | `?` | Contextual help. | Contextual help. |
 | `q` | Ask to quit from home; close a nested overview first. | Return from the reading/search view. |
 
-From a focused overview, `p`, `w`, `h`, `m` and `,` do what they do in the list. Closing the selector, Settings or Memories returns to the overview of the same session, at the same place; if that session is no longer listed, focus is on the list.
+From a focused overview, `p`, `w`, `h`, `m` and `,` do what they do in the list. Closing the selector, Settings or Memories returns to the overview of the same session, at the same place; if that session is no longer listed, focus is on the list. In an overview opened over search results those five keys do nothing, so that the results underneath stay in step.
 
 These are initial bindings to validate in a working TUI. Keep the overview and transcript bindings documented consistently; do not repurpose `n` for next match when it means clean session elsewhere.
 

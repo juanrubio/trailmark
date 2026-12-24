@@ -390,6 +390,11 @@ func (m *appModel) returnToOverview() {
 func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 	switch s {
 	case "p", "w", "h", ",", "m":
+		// Over search results these would change the scope or the
+		// sessions under them.
+		if m.peeking() {
+			return m, nil
+		}
 		if c, ok := m.selected(); ok {
 			m.returnTo = &overviewPlace{c.row.SourcePath, m.overviewScroll, m.overviewFind, m.workExpanded}
 		}
