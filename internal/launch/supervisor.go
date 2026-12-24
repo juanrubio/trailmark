@@ -84,7 +84,10 @@ func start(s Store, f *os.File, r Record) (pid int, err error) {
 		return 0, err
 	}
 	defer release()
-	open := slices.ContainsFunc(s.running(), func(other Running) bool { return other.holds(r) })
+	open := false
+	if r.Action == continuation.Resume && !r.Anyway {
+		open = Check(r.Conversation(), s.running(), "/proc").Open
+	}
 	if r.PID != 0 || flock(f, syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return 0, errors.New("This launch has already been used.")
 	}
@@ -98,7 +101,7 @@ func start(s Store, f *os.File, r Record) (pid int, err error) {
 	if err := rewrite(f, r); err != nil {
 		return 0, err
 	}
-	if open && !r.Anyway {
+	if open {
 		return 0, errOpen
 	}
 	cmd := &exec.Cmd{
@@ -113,13 +116,6 @@ func start(s Store, f *os.File, r Record) (pid int, err error) {
 	r.AgentPID = cmd.Process.Pid
 	_ = rewrite(f, r) // only used to recognize the agent
 	return cmd.Process.Pid, nil
-}
-
-// holds reports whether a running launch has the conversation that next
-// wants to resume. Fork and Clean start conversations of their own.
-func (r Running) holds(next Record) bool {
-	return next.Action == continuation.Resume && r.Action == continuation.Resume &&
-		r.Provider == next.Provider && r.Store == next.Store && r.SessionID == next.SessionID
 }
 
 // agentEnv is the agent's environment: this one, with a PATH that does
