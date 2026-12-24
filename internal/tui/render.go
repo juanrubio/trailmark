@@ -50,6 +50,8 @@ func (m *appModel) View() tea.View {
 		// renders (and its overlays above) while the initial scan
 		// is still running behind it.
 		content = m.viewMemories(w, h)
+	case m.tmux != nil:
+		content = m.viewTmux(w, h)
 	case m.initialIndexing:
 		content = m.viewInitialIndexing(w, h)
 	case m.transcript != nil:
@@ -165,7 +167,7 @@ func (m *appModel) renderFooter(w int) string {
 		lines = append(lines, m.hintLines(w, "↑↓/jk", "Scroll", "PgUp/PgDown", "Page", "/", "Find", "[ ]", "Matches", "e", "Work", "Esc", "Back", "?", "Help")...)
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "?", "Help", "q", "Quit")...)
+	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "x", "tmux", "?", "Help", "q", "Quit")...)
 	if m.windowDays != 0 && len(m.visibleSessions()) == 0 && m.filterElsewhere() == 0 {
 		lines = append(lines, m.styles().path.Render("Show all time: ")+m.shortcutHints("", "w", "then All time"))
 	}
@@ -478,7 +480,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"s            Search session content",
 		"r / f / n    Resume, fork, clean session",
 		"c            Copy directory or session context",
-		"m            Memories (from the list or overview)",
+		"m / x        Memories / tmux sessions (from the list or overview)",
 		",            Sources and settings",
 		"?            This help",
 		"q            Quit",

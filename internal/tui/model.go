@@ -187,6 +187,8 @@ type appModel struct {
 	sheetScroll int
 	opening     sheetOpening
 	returning   returningState
+	tmux        *tmuxScreen // nil unless it is open
+	tmuxSeq     int
 
 	previewCache previewWrap
 }

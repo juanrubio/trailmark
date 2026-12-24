@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/term"
@@ -191,14 +192,16 @@ func (o *systemOpener) openInTmux(ctx context.Context, r openRequest, record lau
 	case err != nil:
 		return openResult{err: err}
 	}
-	result := o.goTo(ctx, place, window, now.dest.Name)
+	result := o.goTo(ctx, place, window,
+		fmt.Sprintf("The conversation is open in tmux session %q, but it could not be shown here", now.dest.Name),
+		fmt.Sprintf("Opened in tmux session %q.", now.dest.Name))
 	result.launch = file
 	return result
 }
 
-// goTo shows a window in this terminal.
-func (o *systemOpener) goTo(ctx context.Context, place tmuxPlace, window tmux.Window, session string) openResult {
-	unseen := fmt.Sprintf("The conversation is open in tmux session %q, but it could not be shown here", session)
+// goTo shows a window in this terminal. unseen is what to say if that
+// fails, and shown is what to say if it does not.
+func (o *systemOpener) goTo(ctx context.Context, place tmuxPlace, window tmux.Window, unseen, shown string) openResult {
 	if !place.inside {
 		return openResult{run: &attachCommand{cmd: place.Attach(window)}, failed: unseen}
 	}
@@ -208,8 +211,10 @@ func (o *systemOpener) goTo(ctx context.Context, place tmuxPlace, window tmux.Wi
 	if err := place.Switch(ctx, place.client.Name, window.Target()); err != nil {
 		return openResult{notice: unseen + ": " + sentence(err)}
 	}
-	return openResult{notice: fmt.Sprintf("Opened in tmux session %q.", session)}
+	return openResult{notice: shown}
 }
+
+var errWindowGone = errors.New("that window has closed")
 
 func (o *systemOpener) show(ctx context.Context, at tmux.Window) openResult {
 	place, err := o.tmux(ctx)
@@ -222,10 +227,41 @@ func (o *systemOpener) show(ctx context.Context, at tmux.Window) openResult {
 	}
 	for _, p := range panes {
 		if p.Window == at {
-			return o.goTo(ctx, place, at, p.SessionName)
+			return o.goTo(ctx, place, at, fmt.Sprintf("tmux session %q could not be shown here", p.SessionName), "")
 		}
 	}
-	return openResult{err: errors.New("that window has closed. Close this sheet and open it again.")}
+	return openResult{err: errWindowGone}
+}
+
+func (o *systemOpener) windows(ctx context.Context, stores []launch.Conversation) ([]tmuxPane, error) {
+	place, err := o.tmux(ctx)
+	if err != nil {
+		return nil, err
+	}
+	panes, err := place.Panes(ctx)
+	if err != nil || len(panes) == 0 {
+		return nil, err
+	}
+	running, _ := o.store.Running() // without them, less is known
+	agents := launch.Agents(stores, running, o.proc)
+	above := make([][]int, len(agents))
+	for i, a := range agents {
+		above[i] = launch.Ancestors(o.proc, a.PID)
+	}
+	out := make([]tmuxPane, len(panes))
+	for i, p := range panes {
+		out[i].Pane = p
+		// An agent can start another: the one nearest to the pane counts.
+		nearest := -1
+		for j, a := range agents {
+			distance := slices.Index(above[j], p.PID)
+			closer := nearest < 0 || distance < nearest || distance == nearest && out[i].agent.SessionID == ""
+			if distance >= 0 && closer && !p.Dead {
+				nearest, out[i].agent = distance, &a
+			}
+		}
+	}
+	return out, nil
 }
 
 func (o *systemOpener) state(path string) launch.State {

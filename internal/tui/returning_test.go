@@ -77,6 +77,8 @@ func TestReturningScansAndKeepsThePlace(t *testing.T) {
 		}
 		before, _ := m.selected()
 		m.overviewScroll = 1
+		press(m, "m") // Memories stays loaded after it is closed
+		press(m, "m")
 		// Waiting results do not stand in for the new scan.
 		m.pending, m.hasPending = fixtureSessions()[:1], true
 		if openIt(t, m, f, ran{}) == nil {
@@ -122,7 +124,7 @@ func TestReturningDoesNotUseAnOlderScan(t *testing.T) {
 }
 
 func TestReturningWaitsWhileSomethingIsOpen(t *testing.T) {
-	for _, open := range []string{"t", "s", "m", ",", "p", "/", "?", "n"} {
+	for _, open := range []string{"t", "s", "m", ",", "p", "/", "?", "n", "x"} {
 		m, f, _ := returningModel(t, launch.Ended)
 		openIt(t, m, f, ran{})
 		scan := comeBack(t, m, nil)[0]

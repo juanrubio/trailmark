@@ -25,6 +25,18 @@ type Conversation struct {
 	SessionID, Dir string
 }
 
+// home is the folder in which its harness keeps the conversation and
+// everything about it.
+func (c Conversation) home() string {
+	switch c.Provider {
+	case model.ProviderClaudeCode:
+		return filepath.Dir(filepath.Dir(c.Store))
+	case model.ProviderAgy:
+		return filepath.Dir(c.Store)
+	}
+	return c.Store
+}
+
 // Found is what is known about who has a conversation open.
 type Found struct {
 	Open bool
@@ -42,9 +54,9 @@ func Check(c Conversation, running []Running, proc string) Found {
 	var records []claudeRecord
 	switch c.Provider {
 	case model.ProviderClaudeCode:
-		records = claudeRecords(filepath.Join(filepath.Dir(filepath.Dir(c.Store)), "sessions"), proc)
+		records = claudeRecords(filepath.Join(c.home(), "sessions"), proc)
 	case model.ProviderAgy:
-		if pid, ok := lockedPresence(filepath.Join(filepath.Dir(c.Store), "presence"), c.SessionID, proc); ok {
+		if pid, ok := lockedPresence(filepath.Join(c.home(), "presence"), c.SessionID, proc); ok {
 			return Found{Open: true, PID: pid}
 		}
 	}
@@ -68,6 +80,68 @@ func Check(c Conversation, running []Running, proc string) Found {
 		}
 	}
 	return Found{Maybe: maybe}
+}
+
+// Agent is a process of an agent that is running.
+type Agent struct {
+	PID          int // of the agent or its supervisor
+	Conversation     // SessionID is empty if nothing says which one it has
+}
+
+// Has reports whether the agent has a conversation open.
+func (a Agent) Has(c Conversation) bool {
+	return a.SessionID != "" && a.SessionID == c.SessionID && a.Provider == c.Provider && a.home() == c.home()
+}
+
+// Agents lists the agents that are running, from the same evidence as
+// Check. stores says where conversations are kept.
+func Agents(stores []Conversation, running []Running, proc string) []Agent {
+	var out []Agent
+	add := func(pid int, c Conversation, id string) {
+		c.SessionID, c.Dir = id, ""
+		out = append(out, Agent{PID: pid, Conversation: c})
+	}
+	seen := map[Conversation]bool{}
+	for _, c := range stores {
+		home := Conversation{Provider: c.Provider, Store: c.home()}
+		if seen[home] {
+			continue
+		}
+		seen[home] = true
+		switch c.Provider {
+		case model.ProviderClaudeCode:
+			for _, r := range claudeRecords(filepath.Join(c.home(), "sessions"), proc) {
+				add(r.PID, c, r.SessionID)
+			}
+		case model.ProviderAgy:
+			dir := filepath.Join(c.home(), "presence")
+			entries, _ := os.ReadDir(dir)
+			for _, e := range entries {
+				id, ok := strings.CutSuffix(e.Name(), ".lock")
+				if pid, locked := lockedPresence(dir, id, proc); ok && locked && pid > 0 {
+					add(pid, c, id)
+				}
+			}
+		}
+	}
+	for _, pid := range codexProcesses(proc) {
+		add(pid, Conversation{Provider: model.ProviderCodex}, "")
+	}
+	recorded := slices.Clone(out)
+	for _, l := range running {
+		// What the harness itself says follows a change of conversation.
+		if slices.ContainsFunc(recorded, func(a Agent) bool {
+			return a.SessionID != "" && a.Provider == l.Provider && slices.Contains(Ancestors(proc, a.PID), l.AgentPID)
+		}) {
+			continue
+		}
+		id := ""
+		if l.Action == continuation.Resume {
+			id = l.SessionID
+		}
+		add(l.PID, l.Conversation(), id)
+	}
+	return out
 }
 
 func sameDir(a, b string) bool {
@@ -191,29 +265,32 @@ func lockedPresence(dir, id, proc string) (pid int, ok bool) {
 }
 
 // codexRunsIn reports whether a Codex terminal session runs in a folder.
-// Its app-server serves editors and has no folder of its own.
 func codexRunsIn(dir, proc string) bool {
-	entries, err := os.ReadDir(proc)
-	if err != nil {
-		return false
-	}
+	return slices.ContainsFunc(codexProcesses(proc), func(pid int) bool {
+		cwd, err := os.Readlink(filepath.Join(proc, strconv.Itoa(pid), "cwd"))
+		return err == nil && sameDir(cwd, dir)
+	})
+}
+
+// codexProcesses lists the processes of Codex terminal sessions. Its
+// app-server serves editors and has no folder of its own.
+func codexProcesses(proc string) []int {
+	entries, _ := os.ReadDir(proc)
+	var out []int
 	for _, e := range entries {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(proc, e.Name(), "cmdline"))
 		if err != nil {
 			continue
 		}
-		args := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
-		if !isCodex(args) {
-			continue
-		}
-		if cwd, err := os.Readlink(filepath.Join(proc, e.Name(), "cwd")); err == nil && sameDir(cwd, dir) {
-			return true
+		if isCodex(strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")) {
+			out = append(out, pid)
 		}
 	}
-	return false
+	return out
 }
 
 func isCodex(args []string) bool {

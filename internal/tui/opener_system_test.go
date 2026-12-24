@@ -354,3 +354,43 @@ func TestFindingWhereItIsOpen(t *testing.T) {
 		t.Errorf("show = %+v, want to attach", got)
 	}
 }
+
+func TestListingWindows(t *testing.T) {
+	srv := tmuxtest.New(t)
+	o := newMachineOpener(t, srv)
+	if panes, err := o.windows(t.Context(), nil); err != nil || len(panes) != 0 {
+		t.Fatalf("without a server: %+v, %v", panes, err)
+	}
+	srv.Run("-f", "/dev/null", "new-session", "-d", "-s", "base", "sleep 60")
+	r := o.request(continuation.Resume, o.repo)
+	if got := o.open(t.Context(), r, o.check(t.Context(), r), openTmux); got.err != nil || got.run == nil {
+		t.Fatalf("open = %+v", got)
+	}
+	// Its supervisor, which the launch file names once it has started.
+	file, err := filepath.Glob(filepath.Join(o.store.Dir, "*.launch"))
+	if err != nil || len(file) != 1 {
+		t.Fatal(file, err)
+	}
+	panes, err := o.windows(t.Context(), []launch.Conversation{{Provider: r.prepared.Provider, Store: r.store}})
+	if err != nil || len(panes) != 2 {
+		t.Fatalf("windows = %+v, %v", panes, err)
+	}
+	at := slices.IndexFunc(panes, func(p tmuxPane) bool { return p.SessionName == "harbor" })
+	if at < 0 || panes[at].agent != nil {
+		t.Fatalf("windows = %+v", panes)
+	}
+	// Two agents below that pane: the one next to it is what runs there.
+	pid := panes[at].PID
+	for child, parent := range map[int]int{900001: pid, 900002: 900001} {
+		stat := strings.Repeat(" 0", 17) + " 77" + strings.Repeat(" 0", 9)
+		writeFile(t, filepath.Join(o.proc, itoa(child), "stat"), itoa(child)+" (x) S "+itoa(parent)+stat+"\n")
+	}
+	writeFile(t, filepath.Join(o.proc, "900002", "cmdline"), "codex\x00exec\x00")
+	home := filepath.Dir(o.repo)
+	writeFile(t, filepath.Join(home, "sessions", "900001.json"), `{"pid":900001,"sessionId":"c-9","procStart":"77"}`)
+	store := launch.Conversation{Provider: model.ProviderClaudeCode, Store: filepath.Join(home, "projects", "-work")}
+	panes, err = o.windows(t.Context(), []launch.Conversation{store})
+	if err != nil || panes[at].agent == nil || panes[at].agent.SessionID != "c-9" || panes[at].agent.Provider != model.ProviderClaudeCode {
+		t.Errorf("windows = %+v, %v", panes[at].agent, err)
+	}
+}

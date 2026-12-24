@@ -398,6 +398,19 @@ func (m *appModel) copySearchHit() {
 // helpLines is the help text, which for search results lists their own
 // keys.
 func (m *appModel) helpLines(lines []string) []string {
+	if m.tmux != nil {
+		return []string{
+			m.styles().heading.Render("Keys"), "",
+			"tmux sessions:",
+			"↑↓/jk        Select a window",
+			"PgUp/PgDown  Move a page",
+			"Enter        Attach to the window",
+			"/            Filter sessions and windows",
+			"R            Refresh",
+			"?            This help",
+			"Esc / q / x  Back",
+		}
+	}
 	if m.search == nil || m.search.peeking || m.transcript != nil {
 		return lines
 	}
