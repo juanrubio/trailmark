@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/juanrubio/trailmark/internal/adapter"
 	"github.com/juanrubio/trailmark/internal/model"
@@ -12,6 +13,8 @@ import (
 type metadataReader struct {
 	usage             map[string]map[string]json.RawMessage
 	unidentifiedUsage bool
+	// command is set while the last user record was a slash command.
+	command bool
 }
 
 func metadataObject(raw json.RawMessage) map[string]json.RawMessage {
@@ -50,6 +53,19 @@ func (r *metadataReader) read(s *model.Session, line []byte, rec record) {
 	}
 	for _, raw := range []json.RawMessage{p["effort"], p["reasoning_effort"], p["perTurnEffort"], message["effort"], message["reasoning_effort"]} {
 		metadataUnique(&s.Metadata.ReasoningEfforts, metadataString(raw))
+	}
+	// A custom command is recorded like a local one. Only the prompt
+	// it expands to, an isMeta record right after it, tells them apart.
+	expanded := false
+	switch rec.Type {
+	case "user":
+		expanded = r.command && rec.IsMeta && startsTurn(message["content"])
+		r.command = !rec.IsMeta && isCommand(message["content"])
+	case "assistant":
+		r.command = false
+	}
+	if expanded {
+		s.Metadata.Outcome = model.TurnOutcome{Status: "unfinished"}
 	}
 	if rec.IsMeta {
 		return
@@ -110,13 +126,31 @@ func (r *metadataReader) read(s *model.Session, line []byte, rec record) {
 	}
 }
 
+// isCommand reports whether a user record holds a slash command.
+func isCommand(content json.RawMessage) bool {
+	var text string
+	_ = json.Unmarshal(content, &text)
+	return hasTag(text, "<command-name>", "<command-message>")
+}
+
+func hasTag(text string, tags ...string) bool {
+	text = strings.TrimSpace(text)
+	return slices.ContainsFunc(tags, func(tag string) bool { return strings.HasPrefix(text, tag) })
+}
+
+// asksForReply reports whether a user text is a request. A "!" shell
+// command and its output are not: no reply is expected.
+func asksForReply(text string) bool {
+	return adapter.Substantive(text) && !hasTag(text, "<bash-input>", "<bash-stdout>", "<bash-stderr>")
+}
+
 // startsTurn reports whether a user record's content asks for a
-// reply. Local commands and their output are recorded as user text
-// too, and leave the last turn's outcome as it was.
+// reply. Local commands, shell commands and their output are recorded
+// as user text too, and leave the last turn's outcome as it was.
 func startsTurn(content json.RawMessage) bool {
 	var text string
 	if json.Unmarshal(content, &text) == nil {
-		return adapter.Substantive(text)
+		return asksForReply(text)
 	}
 	var blocks []contentBlock
 	if json.Unmarshal(content, &blocks) != nil {
@@ -124,7 +158,7 @@ func startsTurn(content json.RawMessage) bool {
 	}
 	// Tool results and attachments count whatever their text.
 	return slices.ContainsFunc(blocks, func(b contentBlock) bool {
-		return b.Type != "text" || adapter.Substantive(b.Text)
+		return b.Type != "text" || asksForReply(b.Text)
 	})
 }
 func (r *metadataReader) finish(s *model.Session) {
