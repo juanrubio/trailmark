@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -58,7 +59,7 @@ func Run(ctx context.Context, deps Deps) error {
 			return nil, nil, context.Canceled
 		}
 		defer runtime.finish()
-		stats, scanErr := deps.Scanner.Scan(scanCtx)
+		stats, scanErr := scanLatest(scanCtx, deps.Config, deps.Scanner)
 		fresh, loadErr := load(loadCtx)
 		return fresh, stats.FailedRoots, errors.Join(scanErr, loadErr)
 	}
@@ -98,6 +99,10 @@ func Run(ctx context.Context, deps Deps) error {
 			if _, ok := byDir[dir]; !ok {
 				byDir[dir] = row.CWD
 			}
+		}
+		// Exclusions added by another window apply here too.
+		if deps.Config != nil && deps.Config.Reload() == nil {
+			cfgSnap = deps.Config.Snapshot()
 		}
 		var excluded func(string) bool
 		if cfgSnap != nil {
@@ -146,8 +151,18 @@ func Run(ctx context.Context, deps Deps) error {
 	return nil
 }
 
+// scanLatest scans with the settings currently in the file, so that
+// another window's changes apply. If the file cannot be read, the
+// settings in memory stand.
+func scanLatest(ctx context.Context, cfg *config.Config, scanner *scan.Scanner) (scan.Stats, error) {
+	if cfg != nil {
+		_ = cfg.Reload() // Settings reports a bad file on the next save
+	}
+	return scanner.Scan(ctx)
+}
+
 // settingsBackend adapts config, index, and scanner state to the
-// settings view. Mutations persist through config.Save.
+// settings view. Changes persist through config.Update.
 type settingsBackend struct {
 	cfg     *config.Config
 	ix      *index.Index
@@ -208,7 +223,7 @@ func (b *settingsBackend) Exclusions() []string {
 	if b.cfg == nil {
 		return nil
 	}
-	return append([]string{}, b.cfg.Exclusions...)
+	return b.cfg.Snapshot().Exclusions
 }
 
 // absolutizePath expands ~ and requires an absolute result, so a
@@ -246,24 +261,30 @@ func (b *settingsBackend) AddRoot(provider model.Provider, path string) error {
 	if err != nil {
 		return err
 	}
-	b.cfg.AddRoot(config.Root{Provider: provider, Path: abs})
-	return b.cfg.Save()
+	return b.cfg.Update(func(draft *config.Config) error {
+		draft.AddRoot(config.Root{Provider: provider, Path: abs})
+		return nil
+	})
 }
 
 func (b *settingsBackend) RemoveRoot(_ context.Context, provider model.Provider, path string) error {
 	if b.cfg == nil {
 		return fmt.Errorf("configuration unavailable")
 	}
-	if b.cfg.RemoveConfiguredRoot(provider, path) {
-		return b.cfg.Save()
-	}
-	for _, d := range config.DefaultRoots() {
-		if d.Provider == provider && config.Canonical(d.Path) == config.Canonical(path) {
-			b.cfg.DisableDefaultRoots = true
-			return b.cfg.Save()
+	// Another window may have removed it already, which is no error.
+	listed := b.cfg.IsConfiguredRoot(provider, path)
+	return b.cfg.Update(func(draft *config.Config) error {
+		if draft.RemoveConfiguredRoot(provider, path) || listed {
+			return nil
 		}
-	}
-	return fmt.Errorf("root not found")
+		for _, d := range config.DefaultRoots() {
+			if d.Provider == provider && config.Canonical(d.Path) == config.Canonical(path) {
+				draft.DisableDefaultRoots = true
+				return nil
+			}
+		}
+		return fmt.Errorf("root not found")
+	})
 }
 
 // MemoryRoots lists the effective memory roots (derived plus
@@ -275,12 +296,13 @@ func (b *settingsBackend) MemoryRoots() []MemoryRootInfo {
 	}
 	seen := map[string]bool{}
 	var out []MemoryRootInfo
-	for _, r := range memory.RootsFromConfig(b.cfg) {
-		configured := b.cfg.IsConfiguredMemoryRoot(r.Provider, r.Path)
+	cfg := b.cfg.Snapshot()
+	for _, r := range memory.RootsFromConfig(cfg) {
+		configured := cfg.IsConfiguredMemoryRoot(r.Provider, r.Path)
 		seen[string(r.Provider)+"|"+config.Canonical(r.Path)] = true
 		out = append(out, MemoryRootInfo{Provider: r.Provider, Path: r.Path, Configured: configured, Derived: !configured})
 	}
-	for _, r := range b.cfg.MemoryRoots {
+	for _, r := range cfg.MemoryRoots {
 		key := string(r.Provider) + "|" + config.Canonical(r.Path)
 		if seen[key] {
 			continue
@@ -302,28 +324,23 @@ func (b *settingsBackend) AddMemoryRoot(provider model.Provider, path string) er
 	if err != nil {
 		return err
 	}
-	previous := append([]config.Root{}, b.cfg.MemoryRoots...)
-	b.cfg.AddMemoryRoot(config.Root{Provider: provider, Path: abs})
-	if err := b.cfg.Save(); err != nil {
-		b.cfg.MemoryRoots = previous
-		return err
-	}
-	return nil
+	return b.cfg.Update(func(draft *config.Config) error {
+		draft.AddMemoryRoot(config.Root{Provider: provider, Path: abs})
+		return nil
+	})
 }
 
 func (b *settingsBackend) RemoveMemoryRoot(provider model.Provider, path string) error {
 	if b.cfg == nil {
 		return fmt.Errorf("configuration unavailable")
 	}
-	previous := append([]config.Root{}, b.cfg.MemoryRoots...)
-	if !b.cfg.RemoveMemoryRoot(provider, path) {
-		return fmt.Errorf("memory root %s is derived, not configured, so it cannot be removed here", path)
-	}
-	if err := b.cfg.Save(); err != nil {
-		b.cfg.MemoryRoots = previous
-		return err
-	}
-	return nil
+	listed := b.cfg.IsConfiguredMemoryRoot(provider, path)
+	return b.cfg.Update(func(draft *config.Config) error {
+		if !draft.RemoveMemoryRoot(provider, path) && !listed {
+			return fmt.Errorf("memory root %s is derived, not configured, so it cannot be removed here", path)
+		}
+		return nil
+	})
 }
 
 func (b *settingsBackend) AddExclusion(path string) error {
@@ -334,8 +351,10 @@ func (b *settingsBackend) AddExclusion(path string) error {
 	if err != nil {
 		return err
 	}
-	b.cfg.AddExclusion(abs)
-	if err := b.cfg.Save(); err != nil {
+	if err := b.cfg.Update(func(draft *config.Config) error {
+		draft.AddExclusion(abs)
+		return nil
+	}); err != nil {
 		return err
 	}
 	// Applying an exclusion removes already-derived data now; it
@@ -370,10 +389,13 @@ func (b *settingsBackend) RemoveExclusion(path string) error {
 	if b.cfg == nil {
 		return fmt.Errorf("configuration unavailable")
 	}
-	if !b.cfg.RemoveExclusion(path) {
-		return fmt.Errorf("exclusion not found")
-	}
-	return b.cfg.Save()
+	listed := slices.Contains(b.cfg.Snapshot().Exclusions, path)
+	return b.cfg.Update(func(draft *config.Config) error {
+		if !draft.RemoveExclusion(path) && !listed {
+			return fmt.Errorf("exclusion not found")
+		}
+		return nil
+	})
 }
 
 // ClearCache removes the derived data, then compacts the database.
@@ -414,19 +436,16 @@ func (b *settingsBackend) Theme() string {
 	if b.cfg == nil {
 		return "green"
 	}
-	return config.NormalizeTheme(b.cfg.Theme)
+	return config.NormalizeTheme(b.cfg.Snapshot().Theme)
 }
 func (b *settingsBackend) SetTheme(name string) error {
 	if b.cfg == nil {
 		return fmt.Errorf("configuration unavailable")
 	}
-	previous := b.cfg.Theme
-	b.cfg.Theme = config.NormalizeTheme(name)
-	if err := b.cfg.Save(); err != nil {
-		b.cfg.Theme = previous
-		return err
-	}
-	return nil
+	return b.cfg.Update(func(draft *config.Config) error {
+		draft.Theme = config.NormalizeTheme(name)
+		return nil
+	})
 }
 
 // databaseFileSize includes SQLite's active WAL/shared-memory sidecars without
