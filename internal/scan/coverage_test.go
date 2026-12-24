@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -154,13 +155,24 @@ func (f *fixture) move(from, to string) {
 	}
 }
 
+// linkHops is how many links f.link puts between a name and its target.
+var linkHops = 1
+
 func (f *fixture) link(target, name string) {
 	f.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(f.path(name)), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.Symlink(f.path(target), f.path(name)); err != nil {
-		f.t.Fatal(err)
+	to := f.path(target)
+	for hop := range linkHops {
+		from := f.path(name)
+		if hop < linkHops-1 {
+			from = f.path(filepath.Join("hops", strings.ReplaceAll(name, "/", "-")+strconv.Itoa(hop)))
+		}
+		if err := os.MkdirAll(filepath.Dir(from), 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := os.Symlink(to, from); err != nil {
+			f.t.Fatal(err)
+		}
+		to = from
 	}
 }
 

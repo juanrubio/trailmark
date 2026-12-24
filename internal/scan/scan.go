@@ -116,7 +116,16 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	if err != nil {
 		return stats, err
 	}
-	links := linkMap{}
+	recorded, err := sc.rootsRecorded(ctx)
+	if err != nil {
+		return stats, err
+	}
+	links := linkMap{rootLinks: {}}
+	// What a scan that ends early leaves behind for the next one.
+	begun, begunLinks := slices.Clone(prevRoots), prevLinks.clone()
+	// holdBack is set when an index without root records meets a root
+	// that may have led somewhere else.
+	holdBack := false
 	// The rows as they stood before the walk; it adds only visited ones.
 	rows, err := sc.Index.ListSessions(ctx, math.MaxInt32)
 	if err != nil {
@@ -154,12 +163,37 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 			a.Lookup = sc.summaries.load
 			ad = a
 		}
-		canonRoot := config.Canonical(root.Path)
+		rootPath := filepath.Clean(root.Path)
+		canonRoot := config.Canonical(rootPath)
 		currentRoots[canonRoot] = true
+		_, statErr := os.Stat(rootPath)
+		broken := statErr != nil
+		if target := sc.lastTarget(prevLinks[rootLinks], rootPath, canonRoot, broken); target != rootPath {
+			links[rootLinks][rootPath] = target
+		}
+		if !recorded && broken && len(prevRoots) > 0 && !slices.Contains(prevRoots, canonRoot) && hasBrokenLink(rootPath) {
+			holdBack = true
+		}
+		// Recorded before the walk adds rows, and only when the path
+		// resolves, so that a good record is never replaced.
+		if !broken {
+			if !slices.Contains(begun, canonRoot) {
+				begun = append(begun, canonRoot)
+				if err := sc.storeRoots(ctx, begun); err != nil {
+					return stats, err
+				}
+			}
+			if rootPath != canonRoot && begunLinks[rootLinks][rootPath] != canonRoot {
+				begunLinks.add(linkMap{rootLinks: {rootPath: canonRoot}})
+				if err := sc.storeLinks(ctx, begunLinks); err != nil {
+					return stats, err
+				}
+			}
+		}
 		if links[canonRoot] == nil {
 			links[canonRoot] = map[string]string{}
 		}
-		if err := sc.scanRoot(ctx, canonRoot, ad, root.Provider, seen, &stats, links[canonRoot]); err != nil {
+		if err := sc.scanRoot(ctx, canonRoot, ad, root.Provider, rows, prevLinks[canonRoot], seen, &stats, links[canonRoot]); err != nil {
 			if ctx.Err() != nil {
 				return stats, ctx.Err()
 			}
@@ -181,12 +215,24 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	// What this scan covered: what it listed, and what earlier scans
 	// reached through roots and links that may be gone now.
 	sc.keepHiddenLinks(links, prevLinks)
-	covered := slices.Concat(walkedRoots, links.targets(), prevRoots, prevLinks.targets())
+	covered := slices.Concat(walkedRoots, links.targets())
+	if !holdBack {
+		covered = slices.Concat(covered, prevRoots, prevLinks.targets())
+	}
 	if err := sc.prune(ctx, rows, covered, seen, &stats); err != nil {
 		return stats, err
 	}
+	if holdBack {
+		begunLinks.add(links)
+		links = begunLinks
+	}
 	if err := sc.storeLinks(ctx, links); err != nil {
 		return stats, err
+	}
+	if !holdBack {
+		if err := sc.Index.SetMeta(ctx, rootsRecordedKey, "1"); err != nil {
+			return stats, err
+		}
 	}
 	if sc.summaries != nil {
 		if err := sc.storeSummaryDirs(ctx, sc.summaries); err != nil {
@@ -202,7 +248,7 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 		keep[r] = true
 	}
 	for _, prev := range prevRoots {
-		if currentRoots[prev] {
+		if currentRoots[prev] || holdBack {
 			keep[prev] = true
 		}
 	}
@@ -319,8 +365,8 @@ func underAny(path string, roots []string) bool {
 // roots and symlinked stores. It fails only when the root itself
 // cannot be listed; a folder below it is recorded and passed over.
 // links collects the links that lead out of the root.
-func (sc *Scanner) scanRoot(ctx context.Context, root string, ad adapter.Adapter, provider model.Provider, seen map[string]bool, stats *Stats, links map[string]string) error {
-	w := &walk{root: root, adapter: ad, provider: provider, seen: seen, stats: stats, visited: map[string]bool{}, links: links}
+func (sc *Scanner) scanRoot(ctx context.Context, root string, ad adapter.Adapter, provider model.Provider, rows []index.SessionRow, recorded map[string]string, seen map[string]bool, stats *Stats, links map[string]string) error {
+	w := &walk{root: root, adapter: ad, provider: provider, rows: rows, recorded: recorded, seen: seen, stats: stats, visited: map[string]bool{}, links: links}
 	return sc.walkDir(ctx, w, root)
 }
 
@@ -333,6 +379,15 @@ type walk struct {
 	stats    *Stats
 	visited  map[string]bool
 	links    map[string]string
+	recorded map[string]string // where this root's links led last time
+	rows     []index.SessionRow
+}
+
+// hasRows reports whether sessions were indexed under dir.
+func (w *walk) hasRows(dir string) bool {
+	return slices.ContainsFunc(w.rows, func(row index.SessionRow) bool {
+		return underAny(row.SourcePath, []string{dir})
+	})
 }
 
 // cannotRead records a location whose content is unknown. A location
@@ -387,12 +442,17 @@ func (sc *Scanner) walkDir(ctx context.Context, w *walk, dir string) error {
 			resolved := config.Canonical(path)
 			target, err := os.Stat(path)
 			leads := err != nil || target.IsDir() || filepath.Ext(entry.Name()) == ".jsonl"
-			if leads && !underAny(resolved, []string{w.root}) {
-				w.links[path] = resolved
+			led := sc.lastTarget(w.recorded, path, resolved, err != nil)
+			if leads && !underAny(led, []string{w.root}) {
+				w.links[path] = led
 			}
 			if err != nil {
 				w.stats.Failed++
 				sc.cannotRead(w.stats, resolved, err)
+				// A missing folder is named when sessions are behind it.
+				if w.hasRows(led) && !slices.Contains(w.stats.FailedRoots, led) {
+					w.stats.FailedRoots = append(w.stats.FailedRoots, led)
+				}
 				continue
 			}
 			mode = target.Mode()
