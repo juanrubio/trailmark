@@ -181,6 +181,11 @@ written, and no git command is run against a memory store.
   subfolders that are Claude project folders (the name starts with `-`,
   or the folder directly contains a `.jsonl` file) are not walked, and a
   file link into one is not followed; other subfolders are read.
+  A whole Claude home (a root that directly contains a `projects`
+  folder, not a symlink, with Claude project folders in it) reads
+  `projects/*/memory` as project stores, with their project association
+  and exclusions. A walk of the home's loose notes never enters
+  `projects`, or a project folder at any depth.
 - **`MEMORY.md`** is the *index* category: one whole-document entry.
   Markdown links to sibling notes resolve to those notes' entries;
   missing targets stay unresolved and URLs stay external text.

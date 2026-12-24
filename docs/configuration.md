@@ -91,6 +91,11 @@ that exist:
   read for `*/memory` stores; a directory whose name is `memory`, or
   that directly contains Markdown notes, is read as a store itself,
   leaving out any Claude project folders in it.
+- A whole Claude home (a root that directly contains a `projects`
+  folder, not a symlink, holding Claude project folders) also reads
+  `projects/*/memory` as project stores. Its own loose notes and topic
+  folders are read as above, without entering `projects` or a project
+  folder at any depth.
 - Each effective Codex session root maps to its sibling `memories`
   directory (`~/.codex/sessions` → `~/.codex/memories`); a Codex home
   directory is accepted and its `memories/` subdirectory is used.

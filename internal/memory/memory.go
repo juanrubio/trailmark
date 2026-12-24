@@ -104,6 +104,7 @@ func Load(ctx context.Context, opts Options) (*Catalog, error) {
 	}
 	cat := &Catalog{}
 	seenRoot := map[string]bool{}
+	reported := map[string]bool{}
 	for _, root := range dropNestedRoots(opts.Roots) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -157,7 +158,13 @@ func Load(ctx context.Context, opts Options) (*Catalog, error) {
 		if loadErr != nil {
 			return nil, loadErr
 		}
-		src.Skipped = skipped
+		// Two roots may reach the same link; it is reported once.
+		for _, msg := range skipped {
+			if !reported[msg] {
+				reported[msg] = true
+				src.Skipped = append(src.Skipped, msg)
+			}
+		}
 		src.Documents = len(cat.Documents) - beforeDocs
 		src.Entries = len(cat.Entries) - beforeEntries
 		switch {

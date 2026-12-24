@@ -20,22 +20,63 @@ type claudeStore struct {
 	// loose marks a root read because it holds notes directly; the
 	// Claude project folders in it are not part of it.
 	loose bool
+	// home marks a loose root that is a whole Claude home: its walk
+	// enters neither projects nor a project folder at any depth.
+	home bool
 }
 
 // claudeStores classifies a Claude root: a direct memory directory,
 // a projects directory enumerating */memory, or a directory holding
-// Markdown notes directly. linked holds the symlinks that keep a
+// Markdown notes directly. A whole Claude home also has the stores
+// of its projects directory. linked holds the symlinks that keep a
 // store from being read: a project's memory directory, or the whole
 // project directory.
 func claudeStores(root string) (stores, linked []claudeStore, err error) {
 	if filepath.Base(root) == "memory" {
 		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root)}}, nil, nil
 	}
-	entries, err := os.ReadDir(root)
+	stores, linked, hasMarkdown, err := projectStores(root)
 	if err != nil {
 		return nil, nil, err
 	}
-	hasMarkdown := false
+	home := isClaudeHome(root)
+	if len(stores) == 0 && hasMarkdown {
+		stores = []claudeStore{{memDir: root, projectDir: filepath.Dir(root), loose: true, home: home}}
+	}
+	if home {
+		// The projects directory's own loose notes belong to it as a
+		// root, not to the home.
+		inside, links, _, err := projectStores(filepath.Join(root, "projects"))
+		if err != nil {
+			return nil, nil, err
+		}
+		stores, linked = append(stores, inside...), append(linked, links...)
+	}
+	sort.Slice(stores, func(i, j int) bool { return stores[i].memDir < stores[j].memDir })
+	return stores, linked, nil
+}
+
+// isClaudeHome reports whether root directly contains a projects
+// directory holding Claude project folders.
+func isClaudeHome(root string) bool {
+	projects := filepath.Join(root, "projects")
+	if info, err := os.Lstat(projects); err != nil || !info.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(projects)
+	return err == nil && slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return isClaudeProjectFolder(filepath.Join(projects, e.Name()))
+	})
+}
+
+// projectStores lists the */memory stores of dir and the symlinks
+// that keep one from being read, and reports whether dir holds
+// Markdown files of its own.
+func projectStores(root string) (stores, linked []claudeStore, hasMarkdown bool, err error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, nil, false, err
+	}
 	for _, e := range entries {
 		if strings.EqualFold(filepath.Ext(e.Name()), ".md") && !e.IsDir() {
 			hasMarkdown = true
@@ -63,14 +104,7 @@ func claudeStores(root string) (stores, linked []claudeStore, err error) {
 			stores = append(stores, claudeStore{memDir: canonical(mem), projectDir: canonical(filepath.Join(root, e.Name()))})
 		}
 	}
-	if len(stores) > 0 {
-		sort.Slice(stores, func(i, j int) bool { return stores[i].memDir < stores[j].memDir })
-		return stores, linked, nil
-	}
-	if hasMarkdown {
-		return []claudeStore{{memDir: root, projectDir: filepath.Dir(root), loose: true}}, linked, nil
-	}
-	return nil, linked, nil
+	return stores, linked, hasMarkdown, nil
 }
 
 // covers reports whether the walk of the store reaches path, a
@@ -83,8 +117,30 @@ func (s claudeStore) covers(path string) bool {
 	if err != nil {
 		return true
 	}
-	first, _, _ := strings.Cut(rel, string(filepath.Separator))
-	return !isClaudeProjectFolder(filepath.Join(s.memDir, first))
+	segments := strings.Split(rel, string(filepath.Separator))
+	if !s.home {
+		return !isClaudeProjectFolder(filepath.Join(s.memDir, segments[0]))
+	}
+	if segments[0] == "projects" {
+		return false
+	}
+	dir := s.memDir
+	for _, segment := range segments {
+		dir = filepath.Join(dir, segment)
+		if isClaudeProjectFolder(dir) {
+			return false
+		}
+	}
+	return true
+}
+
+// prunes reports whether the walk of a loose store leaves out the
+// directory dir. Its parents have already been walked.
+func (s claudeStore) prunes(dir string) bool {
+	if s.home {
+		return dir == filepath.Join(s.memDir, "projects") || isClaudeProjectFolder(dir)
+	}
+	return filepath.Dir(dir) == s.memDir && isClaudeProjectFolder(dir)
 }
 
 // isClaudeProjectFolder reports whether dir is a folder named like
@@ -117,9 +173,7 @@ func (s claudeStore) files() (files, outside, links []string, err error) {
 		}
 		target, err := filepath.EvalSymlinks(path)
 		return err != nil || s.covers(target)
-	}, func(sub string) bool {
-		return filepath.Dir(sub) == s.memDir && !s.covers(sub)
-	})
+	}, s.prunes)
 }
 
 func (s claudeStore) project(ctx context.Context, opts Options) (cwd, evidence string) {
