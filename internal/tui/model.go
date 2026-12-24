@@ -178,7 +178,7 @@ type appModel struct {
 	copyPreview *copyItem
 	copyState   string // like sheetState
 	copyScroll  int
-	copyReturn  string // "menu", "transcript" or "memories"
+	copyReturn  string // "menu", "transcript", "search" or "memories"
 	sheetScroll int
 }
 

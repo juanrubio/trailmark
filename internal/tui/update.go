@@ -223,7 +223,8 @@ func (m *appModel) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.selector == selectorProject {
 			return m.onProjectSelectorKey(msg)
 		}
-		return m.onSelectorKey(s)
+		_, cmd := m.onSelectorKey(s)
+		return m, tea.Batch(cmd, m.rescopedSearch())
 	case overlayFilter:
 		return m.onFilterKey(msg)
 	}
