@@ -222,12 +222,12 @@ terminal configuration.
 ## Copying
 
 Trailmark copies with the first helper that works, trying `wl-copy`,
-`xclip`, `xsel`, `pbcopy` and `clip.exe`. When none does, for example in an SSH session without a
-display, it sends the text to your terminal's clipboard with the OSC 52
-escape sequence and keeps it on screen for manual selection. The
-terminal does not reply, so Trailmark reports the text as sent, not
-copied. Not every terminal supports OSC 52, and some ask first or turn
-it off by default.
+`xclip`, `xsel`, `pbcopy` and `clip.exe`. When none does, for example
+in an SSH session without a display, it sends the text to your
+terminal's clipboard with the OSC 52 escape sequence and keeps it on
+screen for manual selection. The terminal does not reply, so Trailmark
+reports the text as sent, not copied. Not every terminal supports
+OSC 52, and some ask first or turn it off by default.
 
 Text over 74,994 bytes is not sent: its sequence would exceed the
 100,000 bytes that hterm accepts.

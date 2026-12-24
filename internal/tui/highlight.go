@@ -27,10 +27,10 @@ func (m *appModel) markCmd() tea.Cmd {
 		return nil
 	}
 	from, to := t.msgs[0].Seq, t.msgs[len(t.msgs)-1].Seq
-	if t.markedTo > 0 && from >= t.markedFrom && to <= t.markedTo {
+	if t.markAsked && from >= t.markedFrom && to <= t.markedTo {
 		return nil
 	}
-	t.markedFrom, t.markedTo, t.marking = from, to, true
+	t.markedFrom, t.markedTo, t.markAsked, t.marking = from, to, true, true
 	msg := marksMsg{t: t, query: t.markQuery, from: from, to: to}
 	ctx, marks, path := m.ctx, m.deps.marks, t.row.SourcePath
 	return func() tea.Msg {
