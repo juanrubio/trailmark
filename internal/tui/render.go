@@ -16,7 +16,7 @@ func (m *appModel) View() tea.View {
 	w, h, x, y := m.viewport()
 	var content string
 	switch {
-	case tw < 40 || th < 12:
+	case m.tooSmall():
 		content = "Terminal too small for Trailmark.\nResize to at least 40x12 · q quit"
 	case m.overlay == overlayQuit:
 		pw, ph := min(w, 50), min(h, 11)
@@ -803,6 +803,12 @@ func (m *appModel) viewQuitModal(w, h int) string {
 		content = strings.Join(rows, "\n")
 	}
 	return content
+}
+
+// tooSmall is a terminal that only gets the size notice.
+func (m *appModel) tooSmall() bool {
+	w, h := m.terminalSize()
+	return w < 40 || h < 12
 }
 
 func (m *appModel) terminalSize() (int, int) {

@@ -133,7 +133,7 @@ Show a full-width recent-session list. Enter opens the same session overview as 
  t Transcript   ? Help   q Quit
 ```
 
-Support 80×24 without clipped actions or overlapping panels. Below that size, show a concise size notice if the core interface cannot fit. Resizing across layouts must preserve the selected session, filters, and reading position.
+Support 80×24 without clipped actions or overlapping panels. Below that size, show a concise size notice if the core interface cannot fit. Under 40×12, where only that notice is drawn, `q` quits at once, Ctrl+C still works, and other keys and pastes are ignored. Resizing across layouts must preserve the selected session, filters, and reading position.
 
 ## 4. Purpose and latest context
 
