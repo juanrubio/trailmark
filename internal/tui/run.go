@@ -176,8 +176,12 @@ func (b *settingsBackend) Roots(ctx context.Context) ([]RootInfo, error) {
 	}
 	statuses, _ := b.scanner.RootStatuses(ctx)
 	paths, _ := b.ix.SourcePaths(ctx)
+	roots, err := b.scanner.Roots(ctx, b.cfg)
+	if err != nil {
+		return nil, err
+	}
 	var out []RootInfo
-	for _, r := range b.cfg.EffectiveRoots() {
+	for _, r := range roots {
 		canon := config.Canonical(r.Path)
 		info := RootInfo{
 			Provider:   r.Provider,
@@ -267,7 +271,7 @@ func (b *settingsBackend) RemoveRoot(_ context.Context, provider model.Provider,
 		if draft.RemoveConfiguredRoot(provider, path) || listed {
 			return nil
 		}
-		for _, d := range config.DefaultRoots() {
+		for _, d := range config.DefaultRootCandidates() {
 			if d.Provider == provider && config.Canonical(d.Path) == config.Canonical(path) {
 				draft.DisableDefaultRoots = true
 				return nil

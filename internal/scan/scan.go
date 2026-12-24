@@ -105,7 +105,11 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 	}
 	sc.stale = stale
 	sc.unreadable = nil
-	for _, root := range sc.Config.EffectiveRoots() {
+	roots, err := sc.Roots(ctx, sc.Config)
+	if err != nil {
+		return stats, err
+	}
+	for _, root := range roots {
 		ad, ok := sc.Adapters[root.Provider]
 		if !ok {
 			continue
@@ -141,18 +145,8 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 			pruneRoots = append(pruneRoots, prev) // root removed from config
 		}
 	}
-	indexed, err := sc.Index.SourcePaths(ctx)
-	if err != nil {
+	if err := sc.prune(ctx, pruneRoots, seen, &stats); err != nil {
 		return stats, err
-	}
-	for _, path := range indexed {
-		if seen[path] || !underAny(path, pruneRoots) || underAny(path, sc.unreadable) {
-			continue
-		}
-		if err := sc.Index.Remove(ctx, path); err != nil {
-			return stats, err
-		}
-		stats.Pruned++
 	}
 
 	// Persist roots whose data must survive the next scan: roots
@@ -384,18 +378,26 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 		stats.Excluded++
 		return sc.Index.Remove(ctx, canon)
 	}
+	size, mtimeNanos, cwd, version, wasIndexed, err := sc.Index.FileState(ctx, canon)
+	if err != nil {
+		return err
+	}
+	// Remove an excluded row first: the log may turn out unreadable.
+	excludedCWD := wasIndexed && cwd != "" && sc.Config.Excluded(cwd)
+	if excludedCWD {
+		if err := sc.Index.Remove(ctx, canon); err != nil {
+			return err
+		}
+	}
 	info, err := os.Stat(canon)
 	if err != nil {
 		stats.Failed++
 		return nil
 	}
-	size, mtimeNanos, cwd, version, wasIndexed, err := sc.Index.FileState(ctx, canon)
-	if err != nil {
-		return err
-	} else if wasIndexed && size == info.Size() && mtimeNanos == info.ModTime().UnixNano() && version == index.ParserVersion && !sc.stale[canon] {
-		if cwd != "" && sc.Config.Excluded(cwd) {
+	if wasIndexed && size == info.Size() && mtimeNanos == info.ModTime().UnixNano() && version == index.ParserVersion && !sc.stale[canon] {
+		if excludedCWD {
 			stats.Excluded++
-			return sc.Index.Remove(ctx, canon)
+			return nil
 		}
 		stats.Skipped++
 		return nil

@@ -77,11 +77,22 @@ func IndexPath() (string, error) {
 // DefaultRoots returns the known native log locations that exist on
 // disk, including those under CODEX_HOME and CLAUDE_CONFIG_DIR.
 func DefaultRoots() []Root {
+	var roots []Root
+	for _, c := range DefaultRootCandidates() {
+		if info, err := os.Stat(c.Path); err == nil && info.IsDir() {
+			roots = append(roots, c)
+		}
+	}
+	return roots
+}
+
+// DefaultRootCandidates returns every default log location, whether or
+// not it exists.
+func DefaultRootCandidates() []Root {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
 	}
-	var roots []Root
 	candidates := []Root{
 		{Provider: model.ProviderClaudeCode, Path: filepath.Join(home, ".claude", "projects")},
 		{Provider: model.ProviderCodex, Path: filepath.Join(home, ".codex", "sessions")},
@@ -93,12 +104,7 @@ func DefaultRoots() []Root {
 	if dir := os.Getenv("CODEX_HOME"); dir != "" {
 		candidates = append(candidates, Root{Provider: model.ProviderCodex, Path: filepath.Join(dir, "sessions")})
 	}
-	for _, c := range candidates {
-		if info, err := os.Stat(c.Path); err == nil && info.IsDir() {
-			roots = append(roots, c)
-		}
-	}
-	return roots
+	return candidates
 }
 
 // Load reads the config file. A missing file yields detected default
