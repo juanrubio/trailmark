@@ -172,13 +172,13 @@ type appModel struct {
 	copySeq     int  // identifies the latest copy
 	copying     bool // its result is still to come
 	sheet       *continuation.Prepared
-	sheetState  string // "", "copying", "copied", "failed"
+	sheetState  string // "" or "copying", or a copy outcome (copy.go)
 	copyItems   []copyItem
 	copyCursor  int
 	copyPreview *copyItem
-	copyState   string // "", "copying", "copied", "failed"
+	copyState   string // like sheetState
 	copyScroll  int
-	copyReturn  string // "menu" or "transcript"
+	copyReturn  string // "menu", "transcript" or "memories"
 	sheetScroll int
 }
 

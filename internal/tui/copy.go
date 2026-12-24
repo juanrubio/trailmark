@@ -15,7 +15,57 @@ import (
 type pendingCopy struct {
 	text    string
 	current func() bool // the item it was started from is still shown
-	done    func(err error) tea.Cmd
+	done    func(state string)
+}
+
+// Outcomes of a copy. "sent" means only that the text was written to
+// the terminal, which gives no reply.
+const (
+	copyCopied   = "copied"
+	copySent     = "sent"
+	copyFailed   = "failed"
+	copyTooLarge = "toolarge"
+)
+
+// maxTerminalClipboard is the most text whose OSC 52 sequence, base64
+// plus 8 bytes of framing, stays within the 100,000 bytes hterm
+// accepts (libapps hterm/etc/osc52.sh).
+const maxTerminalClipboard = 74994
+
+const (
+	sentNotice     = "Sent to the terminal clipboard (OSC 52); it may need terminal support."
+	failedNotice   = "Copy failed: the clipboard is unavailable."
+	tooLargeNotice = "Copy failed: no clipboard helper, and the text is over the terminal limit of 74,994 bytes."
+)
+
+// terminalFallback hands text no helper took to the terminal. Only
+// text without control or escape sequences goes there, and never an
+// empty string, which would clear the clipboard.
+func terminalFallback(text string) (string, tea.Cmd) {
+	switch {
+	case len(text) > maxTerminalClipboard:
+		return copyTooLarge, nil
+	case text == "" || text != sanitizeText(text):
+		return copyFailed, nil
+	}
+	return copySent, tea.SetClipboard(text)
+}
+
+// copyStatus is the notice shown under text being copied by hand.
+func copyStatus(state string) string {
+	const byHand = " Select the text above and copy it manually."
+	switch state {
+	case copySent:
+		return sentNotice + " If pasting gives nothing, select the text above and copy it manually."
+	case copyTooLarge:
+		return tooLargeNotice + byHand
+	}
+	return failedNotice + byHand
+}
+
+// selectableState reports whether the text must stay selectable.
+func selectableState(state string) bool {
+	return state == copyFailed || state == copySent || state == copyTooLarge
 }
 
 type copyDoneMsg struct {
@@ -43,23 +93,21 @@ func (m *appModel) finishCopy(msg copyDoneMsg) tea.Cmd {
 	if !msg.copy.current() {
 		return nil
 	}
-	return msg.copy.done(msg.err)
+	state, cmd := copyCopied, tea.Cmd(nil)
+	if msg.err != nil {
+		state, cmd = terminalFallback(msg.copy.text)
+	}
+	msg.copy.done(state)
+	return cmd
 }
 
 // pendingState is the sheet or preview state while a copy runs. A
-// failure view stays as it is, keeping its selectable text in place.
+// view with selectable text stays as it is, keeping it in place.
 func pendingState(state string) string {
 	if state == "" || state == "copied" {
 		return "copying"
 	}
 	return state
-}
-
-func copyResult(err error) string {
-	if err != nil {
-		return "failed"
-	}
-	return "copied"
 }
 
 func (m *appModel) copySheet() tea.Cmd {
@@ -68,10 +116,7 @@ func (m *appModel) copySheet() tea.Cmd {
 	return m.startCopy(pendingCopy{
 		text:    sheet.Command,
 		current: func() bool { return m.overlay == overlaySheet && m.sheet == sheet },
-		done: func(err error) tea.Cmd {
-			m.sheetState = copyResult(err)
-			return nil
-		},
+		done:    func(state string) { m.sheetState = state },
 	})
 }
 
@@ -81,10 +126,7 @@ func (m *appModel) copyPreviewed() tea.Cmd {
 	return m.startCopy(pendingCopy{
 		text:    item.text,
 		current: func() bool { return m.overlay == overlayCopyPreview && m.copyPreview == item },
-		done: func(err error) tea.Cmd {
-			m.copyState = copyResult(err)
-			return nil
-		},
+		done:    func(state string) { m.copyState = state },
 	})
 }
 

@@ -393,12 +393,13 @@ func TestSheetClipboardFailureShowsSelectableText(t *testing.T) {
 	m.deps.copier = &fakeClipboard{err: errFakeClipboard}
 	send(m, "r")
 	send(m, "enter")
-	if m.sheetState != "failed" {
-		t.Fatalf("state = %q, want failed", m.sheetState)
+	// No helper worked, so the command went to the terminal.
+	if m.sheetState != copySent {
+		t.Fatalf("state = %q, want sent", m.sheetState)
 	}
 	view := m.View().Content
-	if !strings.Contains(view, "Copy failed") || !strings.Contains(view, m.sheet.Command) {
-		t.Error("failure state must show the command as selectable text")
+	if !strings.Contains(view, "Sent to the terminal") || !strings.Contains(view, m.sheet.Command) {
+		t.Error("fallback state must show the command as selectable text")
 	}
 }
 
@@ -441,7 +442,7 @@ func TestFailedSheetShowsExactCommand(t *testing.T) {
 	m.deps.copier = &fakeClipboard{err: errFakeClipboard}
 	send(m, "r")
 	send(m, "enter")
-	if m.sheetState != "failed" {
+	if m.sheetState != copySent {
 		t.Fatalf("state = %q", m.sheetState)
 	}
 	if !strings.Contains(m.View().Content, m.sheet.Command) {

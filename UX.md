@@ -185,7 +185,7 @@ Choosing an action opens a compact preparation sheet, not a confirmation followe
 - The selected action and a plain-language description of its history behavior.
 - Session purpose, provider, and exact target directory.
 - A validated native command, including cwd and provider-store context where needed.
-- **Copy command** and Back. If clipboard access fails, provide selectable text and explain that copying did not succeed.
+- **Copy command** and Back. If no clipboard helper succeeds, send the text to the terminal clipboard (OSC 52) and keep it on screen as selectable text. The message says it was sent and may need terminal support; it never says it was copied. Text over 74,994 bytes is not sent, and the message says why.
 
 The first release prepares commands only. Labels must not suggest that an agent has been launched. Native execution and terminal handoff are a later design decision.
 
@@ -364,7 +364,7 @@ when no report arrives. No-color mode leaves background painting disabled.
 | Some logs cannot be parsed | Valid sessions remain visible; a compact partial-coverage notice opens source details. |
 | Source temporarily unavailable | Cached cards labeled stale, last successful scan visible, unavailable source actions explained. |
 | Purpose/cwd missing | Explicit unavailable labels; do not invent a goal or substitute a directory. |
-| Clipboard unavailable | Selectable command/context text and a clear failed-copy state. |
+| Clipboard unavailable | Selectable command/context text; a "sent to the terminal" message, or a clear failed-copy reason when the text cannot be sent. |
 
 Settings expose roots, exclusions, and cache clearing within the TUI. The cache-clear action explains that it removes Trailmark's derived data, preserves source logs and configuration, and that scanning can rebuild it. Clearing runs in the background and returns the disk space; a failure to compact is reported separately from a failure to clear. Keep maintenance controls out of the normal recent-work flow.
 

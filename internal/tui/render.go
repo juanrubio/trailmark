@@ -33,7 +33,7 @@ func (m *appModel) View() tea.View {
 		pw, ph := min(w, 64), min(h, len(m.selectorOptions())+6)
 		content = lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.panel(m.viewSelector(pw-4, ph-2), pw, ph))
 	case m.overlay == overlaySheet:
-		if m.sheetState == "failed" {
+		if selectableState(m.sheetState) {
 			content = m.viewSheet(w, h)
 		} else {
 			content = m.panel(m.viewSheet(w-4, h-2), w, h)
@@ -62,7 +62,7 @@ func (m *appModel) View() tea.View {
 	default:
 		content = m.viewMain(w, h)
 	}
-	if !(m.overlay == overlaySheet && m.sheetState == "failed") {
+	if !(m.overlay == overlaySheet && selectableState(m.sheetState)) {
 		content = fitPane(content, w, h)
 	}
 	if x > 0 || y > 0 {
@@ -591,7 +591,7 @@ func (m *appModel) viewSheet(w, h int) string {
 		// Prepare refuses control characters, so this changes nothing
 		// in a prepared command: what is shown is what is copied.
 		command := oneLine(p.Command)
-		if m.sheetState == "failed" {
+		if selectableState(m.sheetState) {
 			// One unbroken line: the terminal soft-wraps it without
 			// inserting characters, so manual selection stays exact.
 			lines = append(lines, command)
@@ -607,8 +607,10 @@ func (m *appModel) viewSheet(w, h int) string {
 		pinned = append(pinned, m.styles().muted.Render("Copying…"))
 	case "copied":
 		pinned = append(pinned, m.styles().accent.Render("Command copied to the clipboard."))
-	case "failed":
-		pinned = append(pinned, "Copy failed: the clipboard is unavailable. Select the command text above and copy it manually.")
+	default:
+		if selectableState(m.sheetState) {
+			pinned = append(pinned, wrap(copyStatus(m.sheetState), w)...)
+		}
 	}
 	if p.Available {
 		pinned = append(pinned, "Enter/c Copy command  ↑↓/jk Scroll  Esc Back")
@@ -623,7 +625,7 @@ func (m *appModel) viewSheet(w, h int) string {
 		pinned[i] = truncate(line, w)
 	}
 	body := windowLines(lines, m.sheetScroll, bodyH)
-	if m.sheetState == "failed" {
+	if selectableState(m.sheetState) {
 		body = m.frame(body, w, bodyH)
 	} else {
 		body = fitPane(body, w, bodyH)
@@ -662,8 +664,10 @@ func (m *appModel) viewCopyPreview(w, h int) string {
 		pinned = append(pinned, m.styles().muted.Render("Copying…"))
 	case "copied":
 		pinned = append(pinned, m.styles().accent.Render("Copied to the clipboard."))
-	case "failed":
-		pinned = append(pinned, "Copy failed: the clipboard is unavailable. Select the text above and copy it manually.")
+	default:
+		if selectableState(m.copyState) {
+			pinned = append(pinned, wrap(copyStatus(m.copyState), w)...)
+		}
 	}
 	pinned = append(pinned, "Enter/c Copy  ↑↓/jk Scroll  Esc Back")
 	bodyH := h - len(header) - len(pinned)

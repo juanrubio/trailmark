@@ -654,18 +654,22 @@ func (m *appModel) copySelectedMemory() tea.Cmd {
 		return nil
 	}
 	st.notice = ""
+	item := contextItem("Copy memory", e.Text+"\n\nSource: "+e.Path+":"+itoa(e.StartLine))
 	return m.startCopy(pendingCopy{
-		text: contextItem("Copy memory", e.Text+"\n\nSource: "+e.Path+":"+itoa(e.StartLine)).text,
+		text: item.text,
 		current: func() bool {
 			shown, ok := st.selectedEntry()
-			return m.mem == st && st.open && ok && shown.ID == e.ID
+			return m.mem == st && st.open && m.overlay == overlayNone && ok && shown.ID == e.ID
 		},
-		done: func(err error) tea.Cmd {
-			st.notice = "Copied memory text with its source reference."
-			if err != nil {
-				st.notice = "Copy failed: the clipboard is unavailable."
+		done: func(state string) {
+			if state == copyCopied {
+				st.notice = "Copied memory text with its source reference."
+				return
 			}
-			return nil
+			// Show the payload, so it can be selected by hand.
+			st.notice = map[string]string{copySent: sentNotice, copyTooLarge: tooLargeNotice, copyFailed: failedNotice}[state]
+			m.copyPreview, m.copyState, m.copyReturn = &item, state, "memories"
+			m.copyScroll, m.overlay = 0, overlayCopyPreview
 		},
 	})
 }
