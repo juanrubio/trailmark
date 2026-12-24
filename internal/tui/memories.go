@@ -65,6 +65,7 @@ type memoriesState struct {
 	filterText    string
 	filterPrev    string
 	filterSelPrev int
+	filterIDPrev  string // the entry at filterSelPrev, which regrouping can move
 
 	editing       string // "", "filter", or "search"
 	searchQuery   string
@@ -337,8 +338,17 @@ func (st *memoriesState) recomputeMatches() {
 	if !st.searchActive || st.catalog == nil {
 		return
 	}
-	st.matches = memory.Search(st.catalog, strings.TrimSpace(st.searchQuery), st.filter())
+	st.matches = memory.Search(st.catalog, strings.TrimSpace(st.committedQuery()), st.filter())
 	st.snippets = nil
+}
+
+// committedQuery is the query last searched for; while the search box
+// is open, searchQuery holds a draft.
+func (st *memoriesState) committedQuery() string {
+	if st.editing == "search" {
+		return st.searchPrev
+	}
+	return st.searchQuery
 }
 
 // afterScopeChange resets selection after harness, project, or
@@ -456,6 +466,8 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		st.filterPrev = st.filterText
 		st.filterSelPrev = st.sel
+		e, _ := st.selectedEntry()
+		st.filterIDPrev = e.ID
 		st.editing = "filter"
 	case "s":
 		st.searchPrev = st.searchQuery
@@ -517,12 +529,11 @@ func (m *appModel) onMemoriesEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			st.filterText = st.filterPrev
 			st.sel = st.filterSelPrev
 			st.recomputeMatches()
-			st.clampSel()
+			if !st.selectEntryByID(st.filterIDPrev) {
+				st.clampSel()
+			}
 		} else {
 			st.searchQuery = st.searchPrev
-			// A refresh landing mid-edit recomputed matches with
-			// the draft query; restoring the committed query must
-			// recompute so results match their label again.
 			st.recomputeMatches()
 			st.clampSel()
 		}

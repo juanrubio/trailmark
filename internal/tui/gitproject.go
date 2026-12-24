@@ -146,7 +146,9 @@ func (m *appModel) resolvePathsCmd(lists ...[]index.SessionRow) tea.Cmd {
 			dirs = append(dirs, dir)
 		}
 	}
-	for _, rows := range lists {
+	// Rows parked until the next refresh are included whoever asks, so
+	// that a newer request covers what an older one asked for.
+	for _, rows := range append(lists, m.pending) {
 		for _, row := range rows {
 			add(row.CWD)
 		}
