@@ -368,6 +368,8 @@ when no report arrives. No-color mode leaves background painting disabled.
 
 Settings expose roots, exclusions, and cache clearing within the TUI. The cache-clear action explains that it removes Trailmark's derived data, preserves source logs and configuration, and that scanning can rebuild it. Clearing runs in the background and returns the disk space; a failure to compact is reported separately from a failure to clear. Keep maintenance controls out of the normal recent-work flow.
 
+In Settings, a confirmation takes its own view and scrolls when it is longer than the screen. A path being typed has its own line, showing its end and the cursor. Status and error messages stay above the key hints, however long the list is.
+
 Settings also expose **Indexing scope**. Its file-modification cutoff
 defers older files not yet indexed; cached history is retained and kept
 fresh. Changing scope saves the choice and rescans. Show limited coverage
