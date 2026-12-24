@@ -167,6 +167,7 @@ type appModel struct {
 	overviewFind           overviewFindState
 	overviewViewportHeight int // current scrollable area, excluding pinned actions
 	overviewScroll         int
+	returnTo               *overviewPlace
 	notice                 string
 	failedRoots            []string
 

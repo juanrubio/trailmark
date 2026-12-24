@@ -478,7 +478,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"s            Search session content",
 		"r / f / n    Resume, fork, clean session",
 		"c            Copy directory or session context",
-		"m            Memories (from the session list)",
+		"m            Memories (from the list or overview)",
 		",            Sources and settings",
 		"?            This help",
 		"q            Quit",
