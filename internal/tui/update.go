@@ -889,10 +889,10 @@ func (m *appModel) onCopyPreviewKey(s string) (tea.Model, tea.Cmd) {
 			m.copyScroll--
 		}
 	case "esc":
-		if m.copyReturn == "transcript" {
-			m.overlay = overlayNone
-		} else {
+		if m.copyReturn == "menu" {
 			m.overlay = overlayCopyMenu
+		} else {
+			m.overlay = overlayNone
 		}
 	case "q":
 		m.overlay = overlayNone
