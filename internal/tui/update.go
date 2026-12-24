@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -633,7 +634,8 @@ func (m *appModel) removeAbsentSessions(fresh []index.SessionRow) {
 	if len(survivors) == len(m.sessions) {
 		return
 	}
-	if m.peeking() && !present[keep] {
+	peekGone := m.peeking() && !present[keep]
+	if peekGone {
 		m.closePeek() // the session shown is gone
 	}
 	m.sessions = survivors
@@ -660,6 +662,10 @@ func (m *appModel) removeAbsentSessions(fresh []index.SessionRow) {
 		}
 	}
 	m.refreshDetail()
+	if peekGone {
+		// The results say so too; they select no neighbour.
+		m.search.note = "The selected session is no longer included."
+	}
 	if m.search != nil {
 		groups := m.search.groups[:0]
 		for _, group := range m.search.groups {
@@ -668,6 +674,7 @@ func (m *appModel) removeAbsentSessions(fresh []index.SessionRow) {
 			}
 		}
 		m.search.groups = groups
+		m.search.cut = slices.DeleteFunc(slices.Clone(m.search.cut), func(path string) bool { return !present[path] })
 		m.search.cursor = max(0, min(m.search.cursor, len(m.search.entries())-1))
 		savedScope.sessions = survivors
 		savedCards := savedScope.cards()

@@ -29,7 +29,7 @@ func TestSessionsCutByTheSearchLimitAreNotListed(t *testing.T) {
 	}
 	for _, size := range []int{120, 40} {
 		m.width = size
-		if view := m.View().Content; !strings.Contains(view, "First 1 of 2 sessions") {
+		if view := m.View().Content; !strings.Contains(view, "Showing 1 of 2 sessions") {
 			t.Errorf("width %d does not say results were left out:\n%s", size, view)
 		}
 	}
