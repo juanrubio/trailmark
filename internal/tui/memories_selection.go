@@ -29,10 +29,7 @@ func (st *memoriesState) syncSelection() {
 	}
 	query := ""
 	if st.searchActive {
-		query = st.searchQuery
-		if st.editing == "search" {
-			query = st.searchPrev // the draft is not searched yet
-		}
+		query = st.committedQuery()
 	}
 	if shown != st.shown {
 		st.detailScroll = 0

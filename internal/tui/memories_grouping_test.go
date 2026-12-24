@@ -138,3 +138,53 @@ func runMemoryCmds(m *appModel, cmd tea.Cmd) {
 	_, next := m.Update(msg)
 	runMemoryCmds(m, next)
 }
+
+func TestLaterResolutionStillCoversPendingSessions(t *testing.T) {
+	f := newRepoFixture(t)
+	m := groupedModel(t, f.app, f, f.app)
+	m.project = "current"
+	// A scan found a session in a worktree and parked its rows; the
+	// resolution it asked for is overtaken by the memory load's.
+	m.pending, m.hasPending = sessionsAt(f.app, f.wt), true
+	overtaken := m.resolvePathsCmd(m.sessions, m.pending)
+	delete(m.paths, f.wt)
+	openMemoriesForTest(t, m)
+	m.Update(overtaken())
+	if info, ok := m.paths[f.wt]; !ok || info.repo == "" {
+		t.Errorf("the parked session's directory was never resolved: %+v", info)
+	}
+}
+
+func TestMemoriesRegroupWhileTypingKeepsTheSelection(t *testing.T) {
+	f := newRepoFixture(t)
+	m := groupedModel(t, f.app, f, f.app, f.sub, f.wt)
+	openMemoriesForTest(t, m)
+	searchFor(t, m, "x")
+	send(m, "j")
+	send(m, "j")
+	before, _ := m.mem.selectedEntry()
+	send(m, "s")
+	typeText(m, "nothing matches this")
+	runMemoryCmds(m, m.resolvePathsCmd(m.sessions))
+	send(m, "esc")
+	if after, _ := m.mem.selectedEntry(); after.ID != before.ID {
+		t.Errorf("selection moved from %q to %q", before.ID, after.ID)
+	}
+}
+
+func TestMemoriesFilterCancelAfterRegroupRestoresTheEntry(t *testing.T) {
+	f := newRepoFixture(t)
+	m := groupedModel(t, f.app, f, f.wt, f.app, f.sub)
+	m.project = "current"
+	_, load := m.Update(key("m"))
+	_, after := m.Update(load())
+	send(m, "j")
+	before, _ := m.mem.selectedEntry()
+	send(m, "/")
+	typeText(m, "Note")
+	runMemoryCmds(m, after) // the worktree entry now sorts first
+	send(m, "esc")
+	if got, _ := m.mem.selectedEntry(); got.ID != before.ID {
+		t.Errorf("selection moved from %q to %q", before.ID, got.ID)
+	}
+}

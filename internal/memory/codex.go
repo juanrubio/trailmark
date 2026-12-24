@@ -256,9 +256,9 @@ func parseRecordedAt(v string) *time.Time {
 }
 
 // rawThreadRe is the heading that opens a thread in raw_memories.md:
-// "Thread" and the backticked ID. Other headings belong to the thread
+// "Thread", the backticked ID, and nothing else. Other headings belong to the thread
 // they are in, so that they share its project.
-var rawThreadRe = regexp.MustCompile("(?i)^thread\\s+`[^`\\s]+`")
+var rawThreadRe = regexp.MustCompile("(?i)^thread\\s+`[^`\\s]+`$")
 
 var backtickRe = regexp.MustCompile("`([^`]+)`")
 
