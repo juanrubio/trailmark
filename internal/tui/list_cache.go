@@ -29,6 +29,9 @@ type listCache struct {
 	cards   []card
 	heading []bool // the card opens a day
 	start   []int  // line of each card's block; one extra for the total
+	// settles is when the next future session stops being one, which
+	// changes the headings; zero when there is none.
+	settles time.Time
 }
 
 // cardHeight is a card's three lines and the blank line after it.
@@ -43,7 +46,8 @@ func (m *appModel) list() *listCache {
 	if len(m.sessions) > 0 {
 		key.first = &m.sessions[0]
 	}
-	if m.cache.built && m.cache.key == key {
+	now := m.now()
+	if m.cache.built && m.cache.key == key && (m.cache.settles.IsZero() || now.Before(m.cache.settles)) {
 		return &m.cache
 	}
 	visible := m.filterSessions()
@@ -54,6 +58,12 @@ func (m *appModel) list() *listCache {
 		day := "unknown"
 		if card.row.LastActivity != nil {
 			day = card.row.LastActivity.Format("2006-01-02")
+			if at := *card.row.LastActivity; isFuture(at, now) {
+				day = "future " + day // headed apart from the same date's past
+				if settles := at.Add(-clockSkew); c.settles.IsZero() || settles.Before(c.settles) {
+					c.settles = settles
+				}
+			}
 		}
 		c.start[i+1] = c.start[i] + cardHeight
 		if !card.child && day != previous {
