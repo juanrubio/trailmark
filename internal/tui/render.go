@@ -180,6 +180,26 @@ func (m *appModel) renderFooter(w int) string {
 	return m.rule(w) + "\n" + m.footerLines(lines, w)
 }
 
+// hintLines lays key hints out on as many lines as w needs, breaking
+// only between hints.
+func (m *appModel) hintLines(w int, pairs ...string) []string {
+	var lines []string
+	line := ""
+	for i := 0; i+1 < len(pairs); i += 2 {
+		hint := m.shortcutHints("", pairs[i], pairs[i+1])
+		switch {
+		case line == "":
+			line = hint
+		case lipgloss.Width(line)+2+lipgloss.Width(hint) <= w:
+			line += m.styles().muted.Render("  ") + hint
+		default:
+			lines = append(lines, line)
+			line = hint
+		}
+	}
+	return append(lines, line)
+}
+
 // footerLines bounds notices so the list and navigation remain reachable.
 func (m *appModel) footerLines(lines []string, w int) string {
 	_, height, _, _ := m.viewport()

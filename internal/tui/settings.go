@@ -135,12 +135,14 @@ type settingsState struct {
 	input       string
 	provider    model.Provider
 	confirm     string
-	noRescan    bool // confirm applies without a session rescan (memory roots)
-	onConfirm   func() string
-	clearCache  bool // the pending confirmation clears the cache
-	status      string
-	roots       []RootInfo
-	settings    SettingsStatus
+	// confirmScroll is the first confirmation line shown.
+	confirmScroll int
+	noRescan      bool // confirm applies without a session rescan (memory roots)
+	onConfirm     func() string
+	clearCache    bool // the pending confirmation clears the cache
+	status        string
+	roots         []RootInfo
+	settings      SettingsStatus
 }
 
 func (m *appModel) openSettings() {
@@ -283,7 +285,10 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "confirm":
 		switch s {
+		case "j", "down", "k", "up", "pgdown", "pgup":
+			m.scrollConfirm(s)
 		case "y", "enter":
+			st.confirmScroll = 0
 			if st.clearCache {
 				st.clearCache = false
 				st.mode = "list"
@@ -304,6 +309,7 @@ func (m *appModel) onSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.rescanCmd(true)
 		case "esc", "n", "q":
 			st.mode = "list"
+			st.confirmScroll = 0
 			st.onConfirm = nil
 			st.noRescan = false
 			st.clearCache = false
@@ -539,6 +545,10 @@ func (m *appModel) viewSettings(w, h int) string {
 		return fitPane(strings.Join(lines, "\n"), w, max(1, h-lipgloss.Height(footer))) + "\n" + footer
 	}
 
+	if st.mode == "confirm" {
+		return m.viewConfirm(w, h)
+	}
+
 	lines := []string{m.styles().heading.Render("Sources and settings"), ""}
 	unavailable := 0
 	for _, r := range st.roots {
@@ -594,33 +604,79 @@ func (m *appModel) viewSettings(w, h int) string {
 		}
 		lines = append(lines, row)
 	}
-	_ = cursorLine
+	// Status, errors and the path being typed sit above the key hints,
+	// outside the footer's notice limit.
+	var block []string
 	if st.status != "" {
-		lines = append(lines, "")
-		lines = append(lines, wrap(oneLine(st.status), w)...)
+		block = wrap(oneLine(st.status), w)
 	}
-	footerStart := len(lines)
-	switch st.mode {
-	case "input":
-		label := "Path: "
-		if st.inputKind == "root" {
-			label = "Root path (" + providerLabel(st.provider) + ", Tab switches provider): "
-		} else if st.inputKind == "memory-root" {
-			label = "Memory root path (" + providerLabel(st.provider) + ", Tab switches provider): "
-		} else {
-			label = "Exclusion path: "
+	keys := []string{"↑↓/jk", "Select", "a", "Add root", "x", "Add exclusion", "d", "Remove", "R", "Rescan", "Esc", "Back"}
+	if st.mode == "input" {
+		label := "Exclusion path:"
+		switch st.inputKind {
+		case "root":
+			label = "Root path (" + providerLabel(st.provider) + ", Tab switches provider):"
+		case "memory-root":
+			label = "Memory root path (" + providerLabel(st.provider) + ", Tab switches provider):"
 		}
-		lines = append(lines, "", label+oneLine(st.input)+"_", m.shortcutHints(" · ", "Enter", "Save", "Esc", "Cancel"))
-	case "confirm":
-		lines = append(lines, "", m.styles().heading.Render("Confirm"))
-		lines = append(lines, wrap(oneLine(st.confirm), w)...)
-		lines = append(lines, m.shortcutHints(" · ", "y/Enter", "Confirm", "Esc/n", "Cancel"))
-	default:
-		lines = append(lines, "", m.shortcutHints("  ", "↑↓/jk", "Select", "a", "Add root", "x", "Add exclusion", "d", "Remove", "R", "Rescan", "Esc", "Back"))
+		block = append(block, wrap(label, w)...)
+		block = append(block, inputTail(oneLine(st.input), w))
+		keys = []string{"Enter", "Save", "Esc", "Cancel"}
 	}
-	footer := m.rule(w) + "\n" + m.footerLines(lines[footerStart:], w)
+	hints := m.hintLines(w, keys...)
+	// Leave the list at least one line, keeping the block's end.
+	if room := max(1, h-len(hints)-2); len(block) > room {
+		block = block[len(block)-room:]
+	}
+	footer := strings.Join(append(append([]string{m.rule(w)}, block...), hints...), "\n")
 	bodyH := max(1, h-lipgloss.Height(footer))
-	return fitPane(windowLines(lines[:footerStart], cursorLine, bodyH), w, bodyH) + "\n" + footer
+	return fitPane(windowLines(lines, cursorLine, bodyH), w, bodyH) + "\n" + footer
+}
+
+// viewConfirm shows a whole confirmation, scrolling when it is taller
+// than the view.
+func (m *appModel) viewConfirm(w, h int) string {
+	st := m.settings
+	lines := append([]string{m.styles().heading.Render("Confirm"), ""}, wrap(oneLine(st.confirm), w)...)
+	keys := []string{"y/Enter", "Confirm", "Esc/n", "Cancel"}
+	if len(lines)+1+len(m.hintLines(w, keys...)) > h {
+		keys = append(keys, "↑↓/jk", "Scroll")
+	}
+	hints := m.hintLines(w, keys...)
+	bodyH := max(1, h-1-len(hints))
+	st.confirmScroll = scrollStart(len(lines), st.confirmScroll, bodyH)
+	body := fitPane(strings.Join(lines[st.confirmScroll:], "\n"), w, bodyH)
+	return body + "\n" + m.rule(w) + "\n" + strings.Join(hints, "\n")
+}
+
+// scrollConfirm moves the confirmation from where it is shown.
+func (m *appModel) scrollConfirm(key string) {
+	w, h, _, _ := m.viewport()
+	m.viewConfirm(w, h)
+	step := 1
+	if key == "pgdown" || key == "pgup" {
+		step = max(1, h/2)
+	}
+	if key == "k" || key == "up" || key == "pgup" {
+		step = -step
+	}
+	m.settings.confirmScroll += step
+	m.viewConfirm(w, h)
+}
+
+// inputTail is the end of a typed value and its cursor, cut at the
+// front to fit w cells.
+func inputTail(value string, w int) string {
+	s := value + "_"
+	if lipgloss.Width(s) <= w {
+		return s
+	}
+	runes := []rune(s)
+	runes = runes[max(0, len(runes)-w):]
+	for len(runes) > 1 && lipgloss.Width("…"+string(runes)) > w {
+		runes = runes[1:]
+	}
+	return "…" + string(runes)
 }
 
 func formatDatabaseSize(bytes int64) string {
