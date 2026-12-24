@@ -18,10 +18,10 @@ func searchModel(t *testing.T) (*appModel, *[]searchCall) {
 	t.Helper()
 	m := testModel(t)
 	calls := &[]searchCall{}
-	m.deps.content = func(ctx context.Context, _ string, _ []string, _ int) ([]index.ContentGroup, error) {
+	m.deps.content = func(ctx context.Context, _ string, _ []string, _ int) (index.ContentResult, error) {
 		*calls = append(*calls, searchCall{ctx})
 		row := fixtureSessions()[0]
-		return []index.ContentGroup{{Row: row, Count: len(*calls), Hits: []index.SearchHit{{SourcePath: row.SourcePath, Seq: 1, Kind: "message", Snippet: "[zzz]"}}}}, nil
+		return index.ContentResult{Groups: []index.ContentGroup{{Row: row, Count: len(*calls), Hits: []index.SearchHit{{SourcePath: row.SourcePath, Seq: 1, Kind: "message", Snippet: "[zzz]"}}}}}, nil
 	}
 	send(m, "s")
 	for _, r := range "zzz" {

@@ -574,7 +574,7 @@ func fixtureInSession(_ context.Context, _, query string) ([]int, error) {
 	return out, nil
 }
 
-func fixtureContent(_ context.Context, query string, paths []string, limit int) ([]index.ContentGroup, error) {
+func fixtureContent(_ context.Context, query string, paths []string, limit int) (index.ContentResult, error) {
 	terms := queryTerms(query)
 	var groups []index.ContentGroup
 	for _, p := range paths {
@@ -609,7 +609,7 @@ func fixtureContent(_ context.Context, query string, paths []string, limit int) 
 			groups = append(groups, index.ContentGroup{Row: row, Hits: hits, Count: count})
 		}
 	}
-	return groups, nil
+	return index.ContentResult{Groups: groups}, nil
 }
 
 func TestTranscriptOpensAndSearches(t *testing.T) {

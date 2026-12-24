@@ -274,7 +274,20 @@ type foundGroup struct {
 	hits  []scoredHit // best three, best first
 }
 
-// SearchContentScoped searches message text across the given
+// ContentResult is one content search.
+type ContentResult struct {
+	Groups []ContentGroup
+	Cut    []string // source paths of matching sessions beyond the limit
+}
+
+// SearchContentScoped is SearchContentRanked without the sessions the
+// limit cut.
+func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []string, limit int) ([]ContentGroup, error) {
+	result, err := ix.SearchContentRanked(ctx, query, paths, limit)
+	return result.Groups, err
+}
+
+// SearchContentRanked searches message text across the given
 // sessions only. One pass over the matches gives each session its
 // exact count and three best hits, so repetitive sessions cannot
 // hide others; a second pass then adds the snippets of the groups
@@ -282,16 +295,17 @@ type foundGroup struct {
 // counts as comparable: conversation groups then beat tool-only
 // groups, exact rank orders within a bucket, and recency breaks
 // final ties. Cancelling ctx stops the search.
-func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []string, limit int) ([]ContentGroup, error) {
+func (ix *Index) SearchContentRanked(ctx context.Context, query string, paths []string, limit int) (ContentResult, error) {
+	var none ContentResult
 	match := BuildMatch(query)
 	if match == "" || len(paths) == 0 {
-		return nil, nil
+		return none, nil
 	}
 	// One read transaction: a scan saving between the two queries
 	// must not change what a rowid points to.
 	tx, err := ix.reader.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin content search: %w", err)
+		return none, fmt.Errorf("begin content search: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -300,7 +314,7 @@ func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []
 		chunk := paths[start:min(start+maxSearchPaths, len(paths))]
 		groups, err := matchGroups(ctx, tx, match, chunk)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		found = append(found, groups...)
 	}
@@ -310,7 +324,7 @@ func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []
 	}
 	rowByPath, err := sessionRowsByPaths(ctx, tx, discovered)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	for _, g := range found {
 		g.group.Row = rowByPath[g.hits[0].SourcePath]
@@ -319,17 +333,21 @@ func (ix *Index) SearchContentScoped(ctx context.Context, query string, paths []
 		}
 	}
 	sort.SliceStable(found, func(i, j int) bool { return ranksBefore(found[i].group, found[j].group) })
+	var cut []string
 	if limit > 0 && len(found) > limit {
+		for _, g := range found[limit:] {
+			cut = append(cut, g.hits[0].SourcePath)
+		}
 		found = found[:limit]
 	}
 	if err := addSnippets(ctx, tx, match, found); err != nil {
-		return nil, err
+		return none, err
 	}
 	out := make([]ContentGroup, 0, len(found))
 	for _, g := range found {
 		out = append(out, g.group)
 	}
-	return out, nil
+	return ContentResult{Groups: out, Cut: cut}, nil
 }
 
 // matchGroups returns, per matching session in path order, its match

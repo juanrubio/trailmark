@@ -20,6 +20,8 @@ type searchState struct {
 	groups  []searchGroup
 	cursor  int // index into entries()
 	status  string
+	// "First 50 of 80 sessions" when the limit cut some.
+	limited string
 	// A search runs as a command. gen identifies the latest one, so
 	// results of replaced or cancelled searches are dropped.
 	running bool
@@ -38,7 +40,7 @@ type searchDoneMsg struct {
 	st     *searchState
 	gen    int
 	query  string
-	groups []index.ContentGroup
+	result index.ContentResult
 	err    error
 }
 
@@ -182,7 +184,7 @@ func (m *appModel) runContentSearch() tea.Cmd {
 	st.ran = true
 	st.cursor = 0
 	st.groups = nil
-	st.status = ""
+	st.status, st.limited = "", ""
 	query := strings.TrimSpace(st.query)
 	content := m.deps.content
 	if query == "" || content == nil {
@@ -197,8 +199,8 @@ func (m *appModel) runContentSearch() tea.Cmd {
 	st.running, st.cancel = true, cancel
 	gen := st.gen
 	return func() tea.Msg {
-		groups, err := content(ctx, query, paths, 50)
-		return searchDoneMsg{st: st, gen: gen, query: query, groups: groups, err: err}
+		result, err := content(ctx, query, paths, 50)
+		return searchDoneMsg{st: st, gen: gen, query: query, result: result, err: err}
 	}
 }
 
@@ -222,12 +224,22 @@ func (m *appModel) applySearch(msg searchDoneMsg) {
 	}
 	groupsByPath := map[string]int{}
 	var contentOnly []searchGroup
-	for _, cg := range msg.groups {
+	for _, cg := range msg.result.Groups {
 		if !present[cg.Row.SourcePath] {
 			continue
 		}
 		groupsByPath[cg.Row.SourcePath] = len(contentOnly)
 		contentOnly = append(contentOnly, searchGroup{row: cg.Row, hits: cg.Hits, count: cg.Count})
+	}
+	// A cut session matched in its content, only less well than those
+	// shown, so its metadata must not put it above them.
+	cut := make(map[string]bool, len(msg.result.Cut))
+	for _, path := range msg.result.Cut {
+		cut[path] = true
+	}
+	if len(cut) > 0 {
+		shown := len(msg.result.Groups)
+		st.limited = "First " + itoa(shown) + " of " + itoa(shown+len(cut)) + " sessions"
 	}
 	terms := queryTerms(query)
 	containsAll := func(text string) bool {
@@ -248,7 +260,7 @@ func (m *appModel) applySearch(msg searchDoneMsg) {
 		case containsAll(s.CWD):
 			field = "Directory"
 		}
-		if field == "" {
+		if field == "" || cut[s.SourcePath] {
 			continue
 		}
 		if idx, ok := groupsByPath[s.SourcePath]; ok {
@@ -332,7 +344,7 @@ func (m *appModel) selectSession(sourcePath string) bool {
 // viewSearch renders the cross-session search mode.
 func (m *appModel) viewSearch(w, h int) string {
 	st := m.search
-	header := m.styles().heading.Render("Search session content") + "\n" +
+	header := m.searchTitle(st, w) + "\n" +
 		m.styles().muted.Render(truncate(m.windowLabel()+" · "+m.projectLabel()+" · "+m.harnessLabel(), w)) + "\n" +
 		"Query: " + truncate(oneLine(st.query)+searchCursor(st), max(1, w-7)) + "\n" + m.rule(w)
 	footer := m.rule(w) + "\n" + m.footerLines(strings.Split(m.searchFooter(st), "\n"), w)
@@ -386,6 +398,19 @@ func (m *appModel) viewSearch(w, h int) string {
 	}
 	body := windowLines(lines, cursorLine, bodyH)
 	return lipgloss.JoinVertical(lipgloss.Left, header, fitPane(body, w, bodyH), footer)
+}
+
+// searchTitle names the view and, when results were left out, how
+// many; a narrow view keeps the count rather than the name.
+func (m *appModel) searchTitle(st *searchState, w int) string {
+	title := m.styles().heading.Render("Search session content")
+	if st.limited == "" {
+		return title
+	}
+	if both := title + m.styles().path.Render(" · "+st.limited); lipgloss.Width(both) <= w {
+		return both
+	}
+	return m.styles().path.Render(truncate(st.limited, w))
 }
 
 func searchCursor(st *searchState) string {
