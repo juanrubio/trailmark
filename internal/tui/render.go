@@ -17,7 +17,7 @@ func (m *appModel) View() tea.View {
 	var content string
 	switch {
 	case m.tooSmall():
-		content = "Terminal too small for Trailmark.\nResize to at least 40x12 · q quit"
+		content = "Terminal too small for Trailmark.\nResize to at least 40x12.\nq quit"
 	case m.overlay == overlayQuit:
 		pw, ph := min(w, 50), min(h, 11)
 		content = lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.viewQuitModal(pw, ph))
