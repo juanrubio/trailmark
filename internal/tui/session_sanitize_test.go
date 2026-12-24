@@ -14,6 +14,7 @@ import (
 	"github.com/juanrubio/trailmark/internal/index"
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
+	"github.com/juanrubio/trailmark/internal/termtext"
 )
 
 // attack puts an OSC 52, a title sequence, CSI 2J, a C1 control, a
@@ -145,7 +146,7 @@ func TestSessionViewsSanitizeEveryField(t *testing.T) {
 			content := m.View().Content
 			plain := styleSequence.ReplaceAllString(content, "")
 			if at := strings.IndexFunc(plain, func(r rune) bool {
-				return r != '\n' && (unicode.IsControl(r) || isBidiControl(r))
+				return r != '\n' && (unicode.IsControl(r) || termtext.IsBidiControl(r))
 			}); at >= 0 {
 				t.Errorf("%s %v: control sequence left: %q", view.name, size, plain[max(0, at-30):min(len(plain), at+30)])
 				continue

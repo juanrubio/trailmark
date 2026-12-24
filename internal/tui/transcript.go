@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -472,23 +473,24 @@ func scrollStart(total, start, height int) int {
 	return max(0, min(start, max(0, total-height)))
 }
 
-// queryTerms extracts literal search terms and quoted phrases.
+// queryTerms extracts literal search terms and quoted phrases, split
+// as the index splits them.
 func queryTerms(query string) []string {
 	var terms []string
 	var cur strings.Builder
 	inQuote := false
 	flush := func() {
-		if cur.Len() > 0 {
+		if strings.TrimSpace(cur.String()) != "" {
 			terms = append(terms, cur.String())
-			cur.Reset()
 		}
+		cur.Reset()
 	}
 	for _, r := range query {
 		switch {
 		case r == '"':
 			flush()
 			inQuote = !inQuote
-		case !inQuote && (r == ' ' || r == '\t'):
+		case !inQuote && unicode.IsSpace(r):
 			flush()
 		default:
 			cur.WriteRune(r)

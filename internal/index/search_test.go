@@ -97,12 +97,3 @@ func TestScopedSearchRankingConversationBeforeRepetitiveTool(t *testing.T) {
 		t.Errorf("convo group = %+v", convoGroup)
 	}
 }
-
-func TestBuildMatchEscapesAndPhrases(t *testing.T) {
-	if got := index.BuildMatch(`upload "retry helper" a"b`); !strings.Contains(got, `"retry helper"`) {
-		t.Errorf("match = %q, want the quoted phrase preserved", got)
-	}
-	if got := index.BuildMatch(""); got != "" {
-		t.Errorf("empty query match = %q", got)
-	}
-}

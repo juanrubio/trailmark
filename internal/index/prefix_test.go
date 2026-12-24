@@ -203,3 +203,12 @@ func TestTermsEndingInOneCharacterStayExact(t *testing.T) {
 	assertMatches(t, ix, "x-ra", 7) // two characters are
 	assertMatches(t, ix, "co++", 1) // as is "co"
 }
+
+func TestParseQueryEscapesAndPhrases(t *testing.T) {
+	if got := parseQuery(`upload "retry helper" a"b`).match; !strings.Contains(got, `"retry helper"`) {
+		t.Errorf("match = %q, want the quoted phrase preserved", got)
+	}
+	if got := parseQuery("").match; got != "" {
+		t.Errorf("empty query match = %q", got)
+	}
+}

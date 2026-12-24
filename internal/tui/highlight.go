@@ -55,8 +55,8 @@ func (m *appModel) applyMarks(msg marksMsg) {
 	m.revealInMessage(t)
 }
 
-// renderSnippet brackets and accents the matches SQLite marked, so
-// they read without color too.
+// renderSnippet brackets and accents the marked matches, so they read
+// without color too.
 func renderSnippet(snippet string, style lipgloss.Style) string {
 	parts := strings.Split(oneLine(snippet), index.MatchStart)
 	out := strings.ReplaceAll(parts[0], index.MatchEnd, "")

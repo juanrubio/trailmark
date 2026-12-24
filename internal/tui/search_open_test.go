@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,6 +161,20 @@ func TestResizingAnOverviewOverResultsKeepsFocusVisible(t *testing.T) {
 		send(m, "esc")
 		if m.focus != focusOverview || m.overviewOpen == m.isWide() {
 			t.Errorf("%v: focus %v, overview open %v, wide %v", widths, m.focus, m.overviewOpen, m.isWide())
+		}
+	}
+}
+
+// Titles and directories are matched here, message text in the index;
+// both must split a query the same way.
+func TestQueryTermsSplitAsTheIndexDoes(t *testing.T) {
+	for query, want := range map[string][]string{
+		"検索\u3000テスト": {"検索", "テスト"},
+		`make " " it`: {"make", "it"},
+		`a "b  c" d`:  {"a", "b  c", "d"},
+	} {
+		if got := queryTerms(query); !slices.Equal(got, want) {
+			t.Errorf("%q = %q, want %q", query, got, want)
 		}
 	}
 }
