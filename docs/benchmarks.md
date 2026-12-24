@@ -18,7 +18,7 @@ sessions have 24 messages each. Index size: 160,452,608 bytes.
 | Peak RSS during cold indexing | 112 MiB | report only | Recorded |
 | Cached list opening | 9 ms | 2 s | Pass |
 | Selection-to-overview p95 (100 changes) | 0.46 ms | 100 ms | Pass |
-| Warm search p95 (100 queries) | 378 ms | 200 ms | **Missed** |
+| Warm search p95 (100 queries) | 945 ms (378 ms before prefix matching) | 200 ms | **Missed** |
 | 50 MiB transcript first viewport (200 messages) | 31 ms | 1 s | Pass |
 
 ### Before and after the indexing and search fixes
