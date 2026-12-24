@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/juanrubio/trailmark/internal/model"
 )
@@ -26,8 +27,53 @@ type fileValues struct {
 	DisableDefaultRoots bool     `json:"disable_default_roots,omitempty"`
 }
 
-// parseFile validates the file's content. No content is an empty
-// configuration.
+// ExpandPath returns the absolute path a configured entry names,
+// which may start with "~/" for the user's home directory.
+func ExpandPath(path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("expand %q: %w", path, err)
+		}
+		return filepath.Join(home, path[1:]), nil
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("path must be absolute or start with ~/: %q", path)
+	}
+	return path, nil
+}
+
+// expanded returns a copy of v with every path expanded. parseFile
+// has checked those of the file.
+func (v fileValues) expanded() fileValues {
+	v.Roots, v.MemoryRoots = slices.Clone(v.Roots), slices.Clone(v.MemoryRoots)
+	v.Exclusions = slices.Clone(v.Exclusions)
+	for i := range v.Roots {
+		v.Roots[i] = expandRoot(v.Roots[i])
+	}
+	for i := range v.MemoryRoots {
+		v.MemoryRoots[i] = expandRoot(v.MemoryRoots[i])
+	}
+	for i := range v.Exclusions {
+		v.Exclusions[i] = expandEntry(v.Exclusions[i])
+	}
+	return v
+}
+
+func expandEntry(path string) string {
+	if full, err := ExpandPath(path); err == nil {
+		return full
+	}
+	return path
+}
+
+func expandRoot(r Root) Root {
+	r.Path = expandEntry(r.Path)
+	return r
+}
+
+// parseFile validates the file's content, leaving paths as written.
+// No content is an empty configuration.
 func parseFile(path string, data []byte) (fileValues, error) {
 	var v fileValues
 	if data != nil {
@@ -49,6 +95,27 @@ func parseFile(path string, data []byte) (fileValues, error) {
 		}
 		if r.Path == "" {
 			return v, fmt.Errorf("parse config %s: memory root for provider %q has an empty path", path, r.Provider)
+		}
+	}
+	check := func(field, value string) error {
+		if _, err := ExpandPath(value); err != nil {
+			return fmt.Errorf("parse config %s: %s: %w", path, field, err)
+		}
+		return nil
+	}
+	for _, r := range v.Roots {
+		if err := check("roots", r.Path); err != nil {
+			return v, err
+		}
+	}
+	for _, r := range v.MemoryRoots {
+		if err := check("memory_roots", r.Path); err != nil {
+			return v, err
+		}
+	}
+	for _, ex := range v.Exclusions {
+		if err := check("exclusions", ex); err != nil {
+			return v, err
 		}
 	}
 	if v.IndexingDays != nil && !ValidIndexingDays(*v.IndexingDays) {
@@ -83,7 +150,9 @@ func (c *Config) setValuesLocked(v fileValues) {
 	}
 }
 
-// mergeValues applies to disk what live changed since base.
+// mergeValues applies to disk what live changed since base. Entries
+// are compared by the path they name, and those kept from disk stay
+// as written there.
 func mergeValues(base, live, disk fileValues) fileValues {
 	out := disk
 	if !sameDays(base.IndexingDays, live.IndexingDays) {
@@ -95,9 +164,9 @@ func mergeValues(base, live, disk fileValues) fileValues {
 	if base.DisableDefaultRoots != live.DisableDefaultRoots {
 		out.DisableDefaultRoots = live.DisableDefaultRoots
 	}
-	out.Roots = mergeList(base.Roots, live.Roots, disk.Roots)
-	out.MemoryRoots = mergeList(base.MemoryRoots, live.MemoryRoots, disk.MemoryRoots)
-	out.Exclusions = mergeList(base.Exclusions, live.Exclusions, disk.Exclusions)
+	out.Roots = mergeList(base.Roots, live.Roots, disk.Roots, expandRoot)
+	out.MemoryRoots = mergeList(base.MemoryRoots, live.MemoryRoots, disk.MemoryRoots, expandRoot)
+	out.Exclusions = mergeList(base.Exclusions, live.Exclusions, disk.Exclusions, expandEntry)
 	return out
 }
 
@@ -109,16 +178,17 @@ func sameDays(a, b *int) bool {
 }
 
 // mergeList applies to disk the entries live added to and removed
-// from base.
-func mergeList[T comparable](base, live, disk []T) []T {
+// from base. base and live hold expanded entries.
+func mergeList[T comparable](base, live, disk []T, expand func(T) T) []T {
 	var out []T
+	var kept []T
 	for _, entry := range disk {
-		if slices.Contains(live, entry) || !slices.Contains(base, entry) {
-			out = append(out, entry)
+		if full := expand(entry); slices.Contains(live, full) || !slices.Contains(base, full) {
+			out, kept = append(out, entry), append(kept, full)
 		}
 	}
 	for _, entry := range live {
-		if !slices.Contains(base, entry) && !slices.Contains(out, entry) {
+		if !slices.Contains(base, entry) && !slices.Contains(kept, entry) {
 			out = append(out, entry)
 		}
 	}
@@ -171,7 +241,7 @@ func (c *Config) reloadLocked() error {
 	if err != nil {
 		return err
 	}
-	c.setValuesLocked(mergeValues(base, c.valuesLocked(), disk))
+	c.setValuesLocked(mergeValues(base.expanded(), c.valuesLocked(), disk).expanded())
 	c.lastRead = data
 	return nil
 }
@@ -227,6 +297,7 @@ func (c *Config) saveLocked() error {
 	if err != nil {
 		return err
 	}
+	base = base.expanded()
 	live := c.valuesLocked()
 	merged := mergeValues(base, live, disk)
 
@@ -270,7 +341,7 @@ func (c *Config) saveLocked() error {
 	if err := replaceFile(path, out); err != nil {
 		return err
 	}
-	c.setValuesLocked(merged)
+	c.setValuesLocked(merged.expanded())
 	c.lastRead = out
 	return nil
 }
