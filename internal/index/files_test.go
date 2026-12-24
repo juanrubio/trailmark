@@ -69,3 +69,16 @@ func TestIndexBehindADanglingSymlinkIsCreatedPrivate(t *testing.T) {
 	openIndex(t, link)
 	assertPrivate(t, target)
 }
+
+func TestOpenAcceptsARelativePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	ix := openIndex(t, filepath.Join("data", "index.db"))
+	want, err := filepath.EvalSymlinks(filepath.Join(dir, "data", "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := filepath.EvalSymlinks(ix.Path()); err != nil || !filepath.IsAbs(ix.Path()) || got != want {
+		t.Errorf("path %q, want %q", ix.Path(), want)
+	}
+}

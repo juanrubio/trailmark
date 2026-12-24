@@ -61,3 +61,15 @@ func TestRejectsArgsAndSubcommands(t *testing.T) {
 		t.Error("cobra's default completion command must be disabled")
 	}
 }
+
+// /dev/null is a character device, but no terminal.
+func TestNullDeviceIsNotATerminal(t *testing.T) {
+	f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if cli.IsTerminal(f) {
+		t.Errorf("%s taken for a terminal", os.DevNull)
+	}
+}

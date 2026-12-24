@@ -84,6 +84,11 @@ func Open(path string, opts ...Option) (*Index, error) {
 	for _, opt := range opts {
 		opt(&o)
 	}
+	// The DSN below is a URI, which takes only an absolute path.
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve index path: %w", err)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data dir %s: %w", dir, err)
