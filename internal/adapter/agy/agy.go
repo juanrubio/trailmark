@@ -391,6 +391,15 @@ func (Adapter) Superseded(path string) (replacement string, ok bool) {
 	return filepath.Join(filepath.Dir(path), "transcript_full.jsonl"), true
 }
 
+// Replaces returns the log that the one at path takes over from: the
+// compact sibling of a full transcript.
+func (Adapter) Replaces(path string) (replaced string, ok bool) {
+	if filepath.Base(path) != "transcript_full.jsonl" {
+		return "", false
+	}
+	return filepath.Join(filepath.Dir(path), "transcript.jsonl"), true
+}
+
 func isChunkPath(path string) bool {
 	return filepath.Base(filepath.Dir(filepath.Dir(path))) == "chunks"
 }

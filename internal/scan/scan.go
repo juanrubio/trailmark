@@ -69,15 +69,18 @@ type Scanner struct {
 	// unreadable holds the folders and link targets this scan could
 	// not list; nothing under them is deleted. Protected by mu.
 	unreadable []string
-	// replaced holds logs that take over from an indexed one, so the
-	// indexing scope does not defer them. Protected by mu.
-	replaced  map[string]bool
-	summaries *summaries // protected by mu
+	summaries  *summaries // protected by mu
 }
 
 // superseder is an adapter whose logs can be replaced by another file.
 type superseder interface {
 	Superseded(path string) (replacement string, ok bool)
+	Replaces(path string) (replaced string, ok bool)
+}
+
+func (sc *Scanner) indexed(ctx context.Context, path string) (bool, error) {
+	_, _, _, _, ok, err := sc.Index.FileState(ctx, path)
+	return ok, err
 }
 
 // Scan walks every effective root. Roots and folders that cannot be
@@ -125,7 +128,6 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 		sc.stale = map[string]bool{}
 	}
 	sc.unreadable = nil
-	sc.replaced = map[string]bool{}
 	sc.summaries = nil
 	roots, err := sc.Roots(ctx, sc.Config)
 	if err != nil {
@@ -444,11 +446,15 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 	if s, ok := ad.(superseder); ok {
 		if replacement, gone := s.Superseded(canon); gone {
 			stats.Skipped++
+			// The row stays until the replacement is indexed, so that
+			// a scan stopped in between does not lose the conversation.
 			if !wasIndexed {
 				return nil
 			}
+			if indexed, err := sc.indexed(ctx, replacement); err != nil || !indexed {
+				return err
+			}
 			stats.Pruned++
-			sc.replaced[replacement] = true
 			return sc.Index.Remove(ctx, canon)
 		}
 	}
@@ -465,13 +471,26 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 		stats.Skipped++
 		return nil
 	}
-	if !wasIndexed && !sc.replaced[canon] && !sc.cutoff.IsZero() && info.ModTime().Before(sc.cutoff) {
+	// A log taking over from an indexed one is not new to the index.
+	var replaced string
+	if r, ok := ad.(superseder); ok {
+		if old, yes := r.Replaces(canon); yes {
+			indexed, err := sc.indexed(ctx, old)
+			if err != nil {
+				return err
+			}
+			if indexed {
+				replaced = old
+			}
+		}
+	}
+	if !wasIndexed && replaced == "" && !sc.cutoff.IsZero() && info.ModTime().Before(sc.cutoff) {
 		stats.Deferred++
 		return nil
 	}
 	// Without its workspace a new conversation could belong to an
 	// excluded project, so it waits until the workspace can be read.
-	if !wasIndexed && len(sc.Config.Exclusions) > 0 && provider == model.ProviderAgy && sc.summaries != nil && sc.summaries.hidesWorkspace(canon) {
+	if !wasIndexed && provider == model.ProviderAgy && sc.summaries != nil && sc.summaries.hidesWorkspace(canon) && len(sc.Config.Snapshot().Exclusions) > 0 {
 		stats.Failed++
 		return nil
 	}
@@ -497,6 +516,11 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 	// read only to decide inclusion; nothing of it is indexed.
 	if session.CWD != "" && sc.Config.Excluded(session.CWD) {
 		stats.Excluded++
+		if replaced != "" {
+			if err := sc.Index.Remove(ctx, replaced); err != nil {
+				return err
+			}
+		}
 		return sc.Index.Remove(ctx, canon)
 	}
 	session.SourcePath = canon
@@ -509,6 +533,10 @@ func (sc *Scanner) indexFile(ctx context.Context, path string, ad adapter.Adapte
 	stats.Indexed++
 	if session.Partial {
 		stats.Partial++
+	}
+	if replaced != "" {
+		stats.Pruned++
+		return sc.Index.Remove(ctx, replaced)
 	}
 	return nil
 }
