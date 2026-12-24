@@ -54,6 +54,11 @@ type Record struct {
 	AgentPID int `json:"agent_pid,omitempty"`
 }
 
+// Conversation is the one the launch was prepared from.
+func (r Record) Conversation() Conversation {
+	return Conversation{Provider: r.Provider, Store: r.Store, SessionID: r.SessionID, Dir: r.Dir}
+}
+
 // Return says how to bring the user back once the agent has ended.
 type Return struct {
 	Tmux string `json:"tmux,omitempty"` // the tmux program; empty when not in tmux
