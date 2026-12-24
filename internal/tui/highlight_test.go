@@ -124,3 +124,22 @@ func TestMarkingRunsOutsideTheUpdateLoop(t *testing.T) {
 		t.Errorf("a loaded window is marked once, got %d", calls)
 	}
 }
+
+// Seq 0 is a window like any other: it is asked for once.
+func TestAMessageWithSeqZeroIsMarkedOnce(t *testing.T) {
+	m := markedModel(t)
+	m.deps.page = func(context.Context, string, int, int) ([]index.TranscriptMessage, int, error) {
+		return []index.TranscriptMessage{{Seq: 0, Role: "user", Kind: "message", Text: plainPassage, Line: 1}}, 1, nil
+	}
+	m.deps.inSession = func(context.Context, string, string) ([]int, error) { return []int{0}, nil }
+	send(m, "t")
+	send(m, "/")
+	send(m, "d")
+	cmd := press(m, "enter")
+	if cmd == nil {
+		t.Fatal("no marks asked for")
+	}
+	if _, again := m.Update(cmd()); again != nil {
+		t.Error("the delivered window was asked for again")
+	}
+}

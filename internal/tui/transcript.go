@@ -30,6 +30,7 @@ type transcriptState struct {
 	marked     map[int]string // marked text of loaded matching messages
 	markedFrom int            // the seq range marks were asked for
 	markedTo   int
+	markAsked  bool // marks for that range were requested
 	marking    bool
 	status     string
 	lineScroll int
@@ -292,7 +293,7 @@ func (m *appModel) runTranscriptSearch(t *transcriptState) {
 	}
 	t.matches = seqs
 	t.markQuery, t.marked = t.query, nil
-	t.markedFrom, t.markedTo, t.marking = 0, 0, false
+	t.markAsked, t.marking = false, false
 	if len(seqs) == 0 {
 		t.matchPos = -1
 		t.status = "No matches in this session."
