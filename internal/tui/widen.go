@@ -47,7 +47,7 @@ func (m *appModel) filterEmptyState(w int) string {
 		lines[0] = "No sessions match the filter anywhere."
 	}
 	lines = append(lines, "",
-		"Filter: "+m.filterText,
+		"Filter: "+oneLine(m.filterText),
 		"Project: "+m.projectLabel(),
 		"Harness: "+m.harnessLabel(),
 		"When: "+m.windowLabel(),
