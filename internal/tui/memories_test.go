@@ -322,45 +322,9 @@ func TestMemoriesCopyExplicitOnly(t *testing.T) {
 	}
 }
 
-func TestMemoriesCycleHarnessProjectCategories(t *testing.T) {
+func TestMemoriesCycleCategories(t *testing.T) {
 	m, _ := memTestModel(t)
 	openMemoriesForTest(t, m)
-	send(m, "h")
-	if m.mem.harness != model.ProviderClaudeCode {
-		t.Fatalf("harness = %q", m.mem.harness)
-	}
-	for _, e := range m.mem.visibleEntries() {
-		if e.Provider != model.ProviderClaudeCode {
-			t.Errorf("non-Claude entry under Claude scope: %s", e.ID)
-		}
-	}
-	send(m, "h")
-	if m.mem.harness != model.ProviderCodex {
-		t.Fatalf("harness = %q", m.mem.harness)
-	}
-	send(m, "h")
-	if m.mem.harness != "" {
-		t.Fatalf("harness must cycle back to all, got %q", m.mem.harness)
-	}
-	// Project cycle reaches Unknown/global last.
-	for range 6 {
-		if m.mem.project == "unknown" {
-			break
-		}
-		send(m, "p")
-	}
-	if m.mem.project != "unknown" {
-		t.Fatalf("project cycle never reached unknown: %q", m.mem.project)
-	}
-	for _, e := range m.mem.visibleEntries() {
-		if e.ProjectCWD != "" {
-			t.Errorf("unknown scope must exclude associated entry %s", e.ID)
-		}
-	}
-	send(m, "p")
-	if m.mem.project != "" {
-		t.Fatalf("project must cycle back to all, got %q", m.mem.project)
-	}
 	// Category cycle: All -> Indexes+overviews -> Supporting+raw -> default.
 	send(m, "a")
 	if len(m.mem.visibleEntries()) != 6 {
@@ -489,7 +453,7 @@ func TestMemoriesEscRestoresSessionState(t *testing.T) {
 	openMemoriesForTest(t, m)
 	send(m, "j")
 	send(m, "j")
-	send(m, "h") // memory-only scope change
+	chooseOption(t, m, "h", "Codex (1)") // memory-only scope change
 	send(m, "esc")
 	if m.memoriesOpen() {
 		t.Fatal("esc from the list must return to Sessions")
@@ -499,14 +463,14 @@ func TestMemoriesEscRestoresSessionState(t *testing.T) {
 		t.Fatalf("session selection changed: %s -> %s (sel %d)", before.row.SourcePath, after.row.SourcePath, m.sel)
 	}
 	if m.harness != "" {
-		t.Fatal("memory harness cycling must not touch the session harness filter")
+		t.Fatal("the harness chosen in Memories must not touch the session harness filter")
 	}
 	// Reopening preserves memories state without reloading.
 	_, cmd := m.Update(key("m"))
 	if cmd != nil {
 		t.Fatal("reopening with a loaded catalog must not reload")
 	}
-	if m.mem.harness != model.ProviderClaudeCode {
+	if m.mem.harness != model.ProviderCodex {
 		t.Fatalf("memories state not preserved: harness %q", m.mem.harness)
 	}
 	// m toggles back to Sessions too.

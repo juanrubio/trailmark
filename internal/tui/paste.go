@@ -33,7 +33,7 @@ func (m *appModel) insertText(text string) {
 	case m.overlay == overlayFilter:
 		m.filterText += text
 		m.afterListFilterEdit()
-	case m.overlay == overlaySelector && m.selector == selectorProject:
+	case m.projectSelectorOpen():
 		m.selQuery += text
 		m.selectFirstMatch()
 	case m.overlay != overlayNone || m.chooseIndexingScope:

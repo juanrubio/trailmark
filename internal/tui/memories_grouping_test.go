@@ -111,17 +111,6 @@ func TestMemoriesRegroupKeepsTheSelectedEntry(t *testing.T) {
 	}
 }
 
-func TestMemoriesProjectKeyCyclesExactDirectories(t *testing.T) {
-	f := newRepoFixture(t)
-	m := groupedModel(t, f.app, f, f.app, f.sub)
-	m.project = "current"
-	openMemoriesForTest(t, m)
-	send(m, "p")
-	if got := memoryDirs(m, f); got != "app/services/api global" {
-		t.Errorf("p from the repository root lists %q, want the next exact directory", got)
-	}
-}
-
 // runMemoryCmds delivers a command's message, and whatever follows
 // from it, to the model.
 func runMemoryCmds(m *appModel, cmd tea.Cmd) {
