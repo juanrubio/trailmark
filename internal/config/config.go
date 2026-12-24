@@ -298,9 +298,52 @@ func canonical(path string) (string, error) {
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return abs, nil // path may not exist yet; fall back to absolute form
+		return resolveExisting(abs), nil
 	}
 	return resolved, nil
+}
+
+// maxLinks bounds link following, so a loop of links ends.
+const maxLinks = 40
+
+// resolveExisting resolves an absolute path as far as it exists,
+// following dangling links by their text, and appends the rest. A path
+// therefore keeps the same form after it, or a link's target, is
+// deleted or unmounted.
+func resolveExisting(abs string) string {
+	separator := string(filepath.Separator)
+	volume := filepath.VolumeName(abs) + separator
+	resolved, rest := volume, strings.Split(abs[len(volume):], separator)
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			resolved = filepath.Dir(resolved) // resolved holds no links
+			continue
+		}
+		next := filepath.Join(resolved, name)
+		info, err := os.Lstat(next)
+		if err != nil {
+			return filepath.Join(append([]string{next}, rest...)...)
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			resolved = next
+			continue
+		}
+		target, err := os.Readlink(next)
+		if links++; err != nil || links > maxLinks {
+			return filepath.Join(append([]string{next}, rest...)...)
+		}
+		if filepath.IsAbs(target) {
+			resolved = filepath.VolumeName(target) + separator
+			target = target[len(resolved):]
+		}
+		rest = append(strings.Split(target, separator), rest...)
+	}
+	return resolved
 }
 
 // Canonical exposes canonical path resolution for dedupe decisions.

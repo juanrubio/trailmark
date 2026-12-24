@@ -18,7 +18,19 @@ import (
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
-func canonical(path string) string { return config.Canonical(path) }
+// canonical resolves a memory path that exists and leaves a broken
+// link unresolved, so it is listed under its own name. Exclusions are
+// checked by config, which resolves as far as the path exists.
+func canonical(path string) string {
+	if _, err := filepath.EvalSymlinks(path); err == nil {
+		return config.Canonical(path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	return abs
+}
 
 func (o Options) maxBytes() int64 {
 	if o.MaxFileBytes > 0 {

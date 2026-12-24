@@ -41,7 +41,9 @@ environment variable overrides the config directory.
   recorded working directory (project exclusion). Excluded
   transcripts are never indexed, and applying an exclusion removes
   any already-derived index rows for it. Source logs are never
-  modified.
+  modified. Paths are compared after resolving symlinks as far as the
+  path exists, including links whose target is missing, so an
+  exclusion keeps applying after a directory is deleted or unmounted.
 
 Several windows, and hand edits, can share the file. A save applies
 only what that window changed (entries it added to or removed from a
