@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -63,11 +64,14 @@ type Scanner struct {
 	Now    func() time.Time
 	cutoff time.Time       // protected by mu; fixed for the entire scan
 	stale  map[string]bool // protected by mu; unchanged logs to reparse
+	// unreadable holds the folders and link targets this scan could
+	// not list; nothing under them is deleted. Protected by mu.
+	unreadable []string
 }
 
-// Scan walks every effective root. Roots that fail to walk are named
-// in Stats.FailedRoots; their cached rows are preserved and never
-// pruned. Pruning covers confirmed deletions under fully walked
+// Scan walks every effective root. Roots and folders that cannot be
+// read are named in Stats.FailedRoots; their cached rows are preserved
+// and never pruned. Pruning covers confirmed deletions under fully walked
 // roots and all derived data under roots removed from the config
 // since the previous scan.
 func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
@@ -100,6 +104,7 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 		return stats, err
 	}
 	sc.stale = stale
+	sc.unreadable = nil
 	for _, root := range sc.Config.EffectiveRoots() {
 		ad, ok := sc.Adapters[root.Provider]
 		if !ok {
@@ -115,6 +120,7 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 				return stats, ctx.Err()
 			}
 			stats.FailedRoots = append(stats.FailedRoots, root.Path)
+			sc.unreadable = append(sc.unreadable, canonRoot)
 			sc.observe("discovering", &stats, root.Provider, root.Path)
 			sc.recordRootStatus(ctx, canonRoot, "unavailable")
 			continue
@@ -140,7 +146,7 @@ func (sc *Scanner) Scan(ctx context.Context) (Stats, error) {
 		return stats, err
 	}
 	for _, path := range indexed {
-		if seen[path] || !underAny(path, pruneRoots) {
+		if seen[path] || !underAny(path, pruneRoots) || underAny(path, sc.unreadable) {
 			continue
 		}
 		if err := sc.Index.Remove(ctx, path); err != nil {
@@ -271,25 +277,50 @@ func underAny(path string, roots []string) bool {
 // scanRoot walks one canonical root, following symlinked directories
 // with a visited set so cycles cannot loop. File and directory
 // symlinks resolve to canonical paths, which dedupes overlapping
-// roots and symlinked stores.
+// roots and symlinked stores. It fails only when the root itself
+// cannot be listed; a folder below it is recorded and passed over.
 func (sc *Scanner) scanRoot(ctx context.Context, root string, ad adapter.Adapter, provider model.Provider, seen map[string]bool, stats *Stats) error {
-	visitedDirs := map[string]bool{}
-	return sc.walkDir(ctx, root, ad, provider, seen, stats, visitedDirs)
+	w := &walk{root: root, adapter: ad, provider: provider, seen: seen, stats: stats, visited: map[string]bool{}}
+	return sc.walkDir(ctx, w, root)
 }
 
-func (sc *Scanner) walkDir(ctx context.Context, dir string, ad adapter.Adapter, provider model.Provider, seen map[string]bool, stats *Stats, visitedDirs map[string]bool) error {
+// walk is the state of one root's traversal.
+type walk struct {
+	root     string
+	adapter  adapter.Adapter
+	provider model.Provider
+	seen     map[string]bool
+	stats    *Stats
+	visited  map[string]bool
+}
+
+// cannotRead records a location whose content is unknown. A location
+// that is merely gone is not reported: it may have been deleted during
+// the scan, or be a link to a disk that is not mounted.
+func (sc *Scanner) cannotRead(stats *Stats, path string, err error) {
+	sc.unreadable = append(sc.unreadable, path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		stats.FailedRoots = append(stats.FailedRoots, path)
+	}
+}
+
+func (sc *Scanner) walkDir(ctx context.Context, w *walk, dir string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	canonDir := config.Canonical(dir)
-	if visitedDirs[canonDir] {
+	if w.visited[canonDir] {
 		return nil
 	}
-	visitedDirs[canonDir] = true
-	sc.observe("discovering", stats, provider, canonDir)
+	w.visited[canonDir] = true
+	sc.observe("discovering", w.stats, w.provider, canonDir)
+	// A failed listing can still return some entries; index those.
 	entries, err := os.ReadDir(canonDir)
 	if err != nil {
-		return err
+		if canonDir == w.root {
+			return err
+		}
+		sc.cannotRead(w.stats, canonDir, err)
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -301,11 +332,12 @@ func (sc *Scanner) walkDir(ctx context.Context, dir string, ad adapter.Adapter, 
 			// Still route the file through indexFile so it counts
 			// as seen: an unstat-able file must not look deleted.
 			if filepath.Ext(entry.Name()) == ".jsonl" {
-				if err := sc.indexFile(ctx, path, ad, provider, seen, stats); err != nil {
+				if err := sc.indexFile(ctx, path, w.adapter, w.provider, w.seen, w.stats); err != nil {
 					return err
 				}
 			} else {
-				stats.Failed++
+				w.stats.Failed++
+				sc.cannotRead(w.stats, path, err)
 			}
 			continue
 		}
@@ -313,19 +345,14 @@ func (sc *Scanner) walkDir(ctx context.Context, dir string, ad adapter.Adapter, 
 		if mode&os.ModeSymlink != 0 {
 			target, err := os.Stat(path)
 			if err != nil {
-				stats.Failed++
-				continue
-			}
-			if target.IsDir() {
-				if err := sc.walkDir(ctx, path, ad, provider, seen, stats, visitedDirs); err != nil {
-					return err
-				}
+				w.stats.Failed++
+				sc.cannotRead(w.stats, config.Canonical(path), err)
 				continue
 			}
 			mode = target.Mode()
 		}
-		if info.IsDir() || mode.IsDir() {
-			if err := sc.walkDir(ctx, path, ad, provider, seen, stats, visitedDirs); err != nil {
+		if mode.IsDir() {
+			if err := sc.walkDir(ctx, w, path); err != nil {
 				return err
 			}
 			continue
@@ -333,7 +360,7 @@ func (sc *Scanner) walkDir(ctx context.Context, dir string, ad adapter.Adapter, 
 		if filepath.Ext(entry.Name()) != ".jsonl" {
 			continue
 		}
-		if err := sc.indexFile(ctx, path, ad, provider, seen, stats); err != nil {
+		if err := sc.indexFile(ctx, path, w.adapter, w.provider, w.seen, w.stats); err != nil {
 			return err
 		}
 	}

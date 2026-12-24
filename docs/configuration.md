@@ -55,6 +55,13 @@ and leaves it untouched, and a scan goes on with the settings already
 in memory. A symlinked `config.json` stays a symlink; its target is
 replaced.
 
+## What a scan removes
+
+A scan removes a session from the index only when it can tell that the
+log is gone: its folder was listed and the file was not in it. A folder
+or link that cannot be read is reported, the rest of its root is still
+indexed, and the sessions under it are kept.
+
 ## Provider homes in prepared commands
 
 Codex and Claude Code load settings, hooks, and MCP servers from their
