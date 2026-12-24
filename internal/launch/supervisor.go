@@ -48,6 +48,7 @@ func Supervise(args []string) int {
 		waitForEnter(err.Error(), keys)
 		return statusUsage
 	}
+	defer comeBack(r.Return)
 	pid, err := start(Store{Dir: filepath.Dir(args[0])}, f, r)
 	if err != nil {
 		waitForEnter(err.Error(), keys)

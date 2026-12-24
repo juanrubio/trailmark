@@ -93,6 +93,13 @@ func (s *Server) Window(env []string, command ...string) string {
 	return s.Run(append(append(args, env...), command...)...)
 }
 
+// Attach attaches a terminal of this server to a target on another
+// private server, and returns the pane that is that terminal.
+func (s *Server) Attach(to *Server, target string) string {
+	s.t.Helper()
+	return s.Window([]string{"-u", "TMUX", "-u", "TMUX_PANE", "TMUX_TMPDIR=" + to.dir, "TERM=screen"}, "tmux", "attach", "-t", target)
+}
+
 // Screen is the text shown in a pane, without blank lines. It is empty
 // when the pane is gone.
 func (s *Server) Screen(pane string) string {
