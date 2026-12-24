@@ -533,6 +533,11 @@ func (m *appModel) viewSettings(w, h int) string {
 	if st.mode == "indexing-scope" {
 		return m.viewIndexingScope(w, h, false)
 	}
+	// Said for as long as it lasts, also after leaving and returning.
+	said := st.status
+	if m.clearing {
+		said = "Clearing the cache…"
+	}
 	if st.mode == "theme" {
 		lines := []string{m.styles().heading.Render("Theme"), "", m.styles().path.Render("Current: " + themeLabel(m.themeName)), ""}
 		for i, choice := range themeChoices {
@@ -546,8 +551,8 @@ func (m *appModel) viewSettings(w, h int) string {
 			}
 			lines = append(lines, row)
 		}
-		if st.status != "" {
-			lines = append(lines, "", m.styles().gold.Render(oneLine(st.status)))
+		if said != "" {
+			lines = append(lines, "", m.styles().gold.Render(oneLine(said)))
 		}
 		footer := m.rule(w) + "\n" + m.shortcutHints("  ", "↑↓/jk", "Select", "Enter", "Save", "Esc", "Cancel")
 		return fitPane(strings.Join(lines, "\n"), w, max(1, h-lipgloss.Height(footer))) + "\n" + footer
@@ -615,8 +620,8 @@ func (m *appModel) viewSettings(w, h int) string {
 	// Status, errors and the path being typed sit above the key hints,
 	// outside the footer's notice limit.
 	var block []string
-	if st.status != "" {
-		block = wrap(oneLine(st.status), w)
+	if said != "" {
+		block = wrap(oneLine(said), w)
 	}
 	keys := []string{"↑↓/jk", "Select", "a", "Add root", "x", "Add exclusion", "d", "Remove", "R", "Rescan", "Esc", "Back"}
 	if st.mode == "input" {

@@ -483,6 +483,11 @@ func (m *appModel) selectSession(sourcePath string) bool {
 			}
 		}
 	}
+	return m.selectCard(sourcePath)
+}
+
+// selectCard moves home selection to a session already listed.
+func (m *appModel) selectCard(sourcePath string) bool {
 	for i, c := range m.cards() {
 		if c.row.SourcePath == sourcePath {
 			m.sel = i

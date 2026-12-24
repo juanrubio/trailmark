@@ -505,7 +505,7 @@ func (m *appModel) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.sel = m.filterSelPrev
 		m.overlay = overlayNone
 		// A scan may have moved it; the old position is the fallback.
-		if !m.selectSession(m.filterPathPrev) {
+		if !m.selectCard(m.filterPathPrev) {
 			m.clampSelection()
 			m.refreshDetail()
 		}
