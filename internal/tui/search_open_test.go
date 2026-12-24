@@ -101,7 +101,65 @@ func TestOverviewOverResultsKeepsThem(t *testing.T) {
 	}
 	send(m, "esc")
 	send(m, "esc")
-	if m.search != nil || !m.overviewOpen {
+	// Now wide, the overview it started from is the focused side pane.
+	if m.search != nil || m.focus != focusOverview || m.overviewOpen {
 		t.Errorf("the overview search started from was not restored")
+	}
+}
+
+func selectedPath(m *appModel) string {
+	c, _ := m.selected()
+	return c.row.SourcePath
+}
+
+func TestLeavingResultsRestoresTheSelectedSession(t *testing.T) {
+	// A child's parent is expanded to show it, below the selection here.
+	m := metadataOnly(t)
+	for i, c := range m.cards() {
+		if c.row.SourcePath == "/logs/orphan.jsonl" {
+			m.sel = i
+		}
+	}
+	m.refreshDetail()
+	typeSearch(m, "subtask")
+	send(m, "enter")
+	send(m, "esc")
+	send(m, "esc")
+	if got := selectedPath(m); got != "/logs/orphan.jsonl" || m.expanded["/logs/parent.jsonl"] {
+		t.Errorf("after a child's match: selected %q, parent expanded %v", got, m.expanded["/logs/parent.jsonl"])
+	}
+
+	// Sessions applied from the overview move the list under it.
+	m = metadataOnly(t)
+	want := selectedPath(m)
+	typeSearch(m, "deployment")
+	send(m, "enter")
+	newer := fixtureSessions()[0]
+	newer.SourcePath, newer.ID, newer.LastActivity = "/logs/new.jsonl", "n1", at(15, 11)
+	m.applySessions(append([]index.SessionRow{newer}, fixtureSessions()...))
+	send(m, "esc")
+	send(m, "esc")
+	if got := selectedPath(m); got != want {
+		t.Errorf("after new sessions: selected %q, want %q", got, want)
+	}
+}
+
+func TestResizingAnOverviewOverResultsKeepsFocusVisible(t *testing.T) {
+	for _, widths := range [][2]int{{130, 80}, {80, 130}} {
+		m := metadataOnly(t)
+		m.width = widths[0]
+		if m.isWide() {
+			send(m, "tab")
+		} else {
+			send(m, "enter")
+		}
+		typeSearch(m, "deployment")
+		send(m, "enter")
+		m.Update(tea.WindowSizeMsg{Width: widths[1], Height: 40})
+		send(m, "esc")
+		send(m, "esc")
+		if m.focus != focusOverview || m.overviewOpen == m.isWide() {
+			t.Errorf("%v: focus %v, overview open %v, wide %v", widths, m.focus, m.overviewOpen, m.isWide())
+		}
 	}
 }
