@@ -6,7 +6,9 @@ import (
 )
 
 // prune deletes the rows this scan did not visit that are excluded, or
-// that lie under a covered root and outside everything unreadable.
+// whose absence is established: outside everything unreadable, and
+// either under a covered location or left over after a scan with no
+// failures, when every configured root and link has been listed.
 func (sc *Scanner) prune(ctx context.Context, covered []string, seen map[string]bool, stats *Stats) error {
 	rows, err := sc.Index.ListSessions(ctx, math.MaxInt32)
 	if err != nil {
@@ -18,7 +20,8 @@ func (sc *Scanner) prune(ctx context.Context, covered []string, seen map[string]
 			continue // indexFile has already applied exclusions
 		}
 		excluded := sc.Config.Excluded(path) || row.CWD != "" && sc.Config.Excluded(row.CWD)
-		if !excluded && (!underAny(path, covered) || underAny(path, sc.unreadable)) {
+		gone := !underAny(path, sc.unreadable) && (len(sc.unreadable) == 0 || underAny(path, covered))
+		if !excluded && !gone {
 			continue
 		}
 		if err := sc.Index.Remove(ctx, path); err != nil {
