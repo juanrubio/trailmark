@@ -26,7 +26,7 @@ import (
 
 // ParserVersion identifies the extraction logic that produced the
 // indexed rows. Bumping it forces a reindex of unchanged files.
-const ParserVersion = 5
+const ParserVersion = 6
 
 // Every search row is stored under its message's id, because an FTS5
 // table can only be narrowed by rowid without reading all of it.
