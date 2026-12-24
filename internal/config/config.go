@@ -302,11 +302,9 @@ func canonical(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return resolveExisting(abs), nil
-	}
-	return resolved, nil
+	// Not filepath.EvalSymlinks first: Excluded runs for every log, and
+	// a missing path, such as a deleted exclusion, would be walked twice.
+	return resolveExisting(abs), nil
 }
 
 // maxLinks bounds link following, so a loop of links ends.
@@ -330,7 +328,11 @@ func resolveExisting(abs string) string {
 			resolved = filepath.Dir(resolved) // resolved holds no links
 			continue
 		}
-		next := filepath.Join(resolved, name)
+		// Both parts are clean, so Join's cleaning is not needed.
+		next := resolved + separator + name
+		if strings.HasSuffix(resolved, separator) {
+			next = resolved + name
+		}
 		info, err := os.Lstat(next)
 		if err != nil {
 			return filepath.Join(append([]string{next}, rest...)...)
