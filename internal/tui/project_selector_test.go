@@ -209,3 +209,23 @@ func TestProjectSelectorCountsIgnoreTheTimeWindow(t *testing.T) {
 		}
 	}
 }
+
+// Repositories are found in the background. Finding one gives a row
+// another value and can move it, and the cursor must stay on it.
+func TestProjectSelectorKeepsTheRowWhenItsRepositoryIsFound(t *testing.T) {
+	f := newRepoFixture(t)
+	m := launch(f.plain, "/fictional/home", sessionsAt(f.app, f.sub, f.wt, f.clone))
+	send(m, "p")
+	row := func() string { return m.selectorOptions()[m.selCursor].label }
+	for row() != f.clone {
+		m.Update(key("down"))
+	}
+	before := m.selCursor
+	resolve(m)
+	if options := m.selectorOptions(); options[before].label == f.clone {
+		t.Fatalf("the row did not move: %q", optionLabels(m))
+	}
+	if got := row(); got != f.clone {
+		t.Errorf("the cursor moved to %q, want %q", got, f.clone)
+	}
+}
