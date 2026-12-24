@@ -56,7 +56,7 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// an invisible overview: overview focus becomes the
 			// full-width overview when narrow, and the side pane
 			// when wide again.
-			if m.focus == focusOverview || m.overviewOpen {
+			if (m.focus == focusOverview || m.overviewOpen) && !m.peeking() {
 				m.focus = focusOverview
 				m.overviewOpen = !m.isWide()
 			}
@@ -259,7 +259,11 @@ func (m *appModel) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.transcript != nil {
 		return m.onTranscriptKey(msg)
 	}
-	if m.search != nil {
+	if m.leavesPeek(s) {
+		m.closePeek()
+		return m, nil
+	}
+	if m.search != nil && !m.search.peeking {
 		return m.onSearchKey(msg)
 	}
 	if m.focus == focusOverview || m.overviewOpen {
@@ -554,6 +558,7 @@ func (m *appModel) removeAbsentSessions(fresh []index.SessionRow) {
 		savedScope.project = m.search.savedProject
 		savedScope.harness = m.search.savedHarness
 		savedScope.sel = m.search.savedSel
+		savedScope.filterText = m.search.savedFilter
 		if c, ok := savedScope.selected(); ok {
 			savedSource = c.row.SourcePath
 		}
@@ -566,6 +571,9 @@ func (m *appModel) removeAbsentSessions(fresh []index.SessionRow) {
 	}
 	if len(survivors) == len(m.sessions) {
 		return
+	}
+	if m.peeking() && !present[keep] {
+		m.closePeek() // the session shown is gone
 	}
 	m.sessions = survivors
 	m.partialCount = countPartial(survivors)

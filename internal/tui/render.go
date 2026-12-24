@@ -55,7 +55,7 @@ func (m *appModel) View() tea.View {
 		content = m.viewInitialIndexing(w, h)
 	case m.transcript != nil:
 		content = m.viewTranscript(w, h)
-	case m.search != nil:
+	case m.search != nil && !m.search.peeking:
 		content = m.viewSearch(w, h)
 	case m.overviewOpen:
 		content = m.viewOverviewPage(w, h)
