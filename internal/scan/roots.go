@@ -12,6 +12,7 @@ import (
 // Those are still configured, so a missing folder is reported and its
 // sessions kept. A default folder that never existed is not listed.
 func (sc *Scanner) Roots(ctx context.Context, cfg *config.Config) ([]config.Root, error) {
+	cfg = cfg.Snapshot() // Settings may change it while this runs
 	roots := cfg.EffectiveRoots()
 	if cfg.DisableDefaultRoots {
 		return roots, nil
