@@ -33,10 +33,9 @@ func (m *appModel) View() tea.View {
 		pw, ph := min(w, 64), min(h, len(m.selectorOptions())+6)
 		content = lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.panel(m.viewSelector(pw-4, ph-2), pw, ph))
 	case m.overlay == overlaySheet:
-		if selectableState(m.sheetState) {
-			content = m.viewSheet(w, h)
-		} else {
-			content = m.panel(m.viewSheet(w-4, h-2), w, h)
+		content = m.viewSheet(m.sheetSize())
+		if !selectableState(m.sheetState) {
+			content = m.panel(content, w, h)
 		}
 	case m.overlay == overlayCopyMenu:
 		content = m.panel(m.viewCopyMenu(w-4, h-2), w, h)
@@ -584,6 +583,16 @@ func (m *appModel) emptyState(w int) string {
 	return "No sessions in the current scope.\n\nActive scope: " + m.windowLabel() + " · " + m.projectLabel() + " · " + m.harnessLabel() + "\nPress w, p, or h to adjust the scope."
 }
 
+// sheetSize is the space the sheet is drawn in: the whole view while
+// its command is to be selected by hand, inside a panel otherwise.
+func (m *appModel) sheetSize() (int, int) {
+	w, h, _, _ := m.viewport()
+	if selectableState(m.sheetState) {
+		return w, h
+	}
+	return w - 4, h - 2
+}
+
 func (m *appModel) viewSheet(w, h int) string {
 	if m.sheet == nil {
 		return ""
@@ -645,7 +654,7 @@ func (m *appModel) viewSheet(w, h int) string {
 	for i, line := range pinned {
 		pinned[i] = truncate(line, w)
 	}
-	body := windowLines(lines, m.sheetScroll, bodyH)
+	body := scrolledLines(lines, &m.sheetScroll, bodyH)
 	if selectableState(m.sheetState) {
 		body = m.frame(body, w, bodyH)
 	} else {
@@ -698,8 +707,31 @@ func (m *appModel) viewCopyPreview(w, h int) string {
 	for i, line := range pinned {
 		pinned[i] = truncate(line, w)
 	}
-	body := fitPane(windowLines(wrapPreserve(expandTabs(sanitizeText(m.copyPreview.text)), w), m.copyScroll, bodyH), w, bodyH)
+	body := fitPane(scrolledLines(m.previewLines(w), &m.copyScroll, bodyH), w, bodyH)
 	return strings.Join(header, "\n") + "\n" + body + "\n" + strings.Join(pinned, "\n")
+}
+
+// scrolledLines returns the h lines from offset, first limiting
+// offset to the content so that no scroll key is ever without effect.
+func scrolledLines(lines []string, offset *int, h int) string {
+	*offset = scrollStart(len(lines), *offset, h)
+	return strings.Join(lines[*offset:min(len(lines), *offset+h)], "\n")
+}
+
+// previewWrap is the wrapped text of one copy item at one width.
+type previewWrap struct {
+	item  *copyItem
+	width int
+	lines []string
+}
+
+// previewLines wraps the previewed text once per item and width, since
+// a long message is slow to wrap on every frame and key press.
+func (m *appModel) previewLines(w int) []string {
+	if c := &m.previewCache; c.item != m.copyPreview || c.width != w {
+		*c = previewWrap{m.copyPreview, w, wrapPreserve(expandTabs(sanitizeText(m.copyPreview.text)), w)}
+	}
+	return m.previewCache.lines
 }
 
 // wrapPreserve hard-wraps text at display width without collapsing
