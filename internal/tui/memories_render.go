@@ -68,12 +68,10 @@ func (m *appModel) memHeader(w int) string {
 	if st.searchActive {
 		scope += " · Search: " + strings.TrimSpace(st.searchQuery)
 	}
-	if m.isWide() && st.focus == memFocusDetail {
-		scope += " · Detail focused"
-	}
 	// Distinct mode styling: an inverted accent badge instead of
-	// the Sessions accent wordmark, over an accent-colored rule,
-	// so the active mode is recognizable at a glance.
+	// the Sessions accent wordmark, and over a single pane an
+	// accent-colored rule, so the active mode is recognizable at a
+	// glance.
 	left := m.styles().modeBadge.Render(" Memories ") + " " + scope
 	right := memoryCount(len(st.visibleEntries()))
 	line := left
@@ -85,6 +83,9 @@ func (m *appModel) memHeader(w int) string {
 	raised := m.styles().raised.Width(w).Render(line)
 	if !m.noColor {
 		raised = m.restoreSurface(raised, m.palette().raised)
+	}
+	if m.isWide() {
+		return raised + "\n" + m.paneRule(w, "Memories", "Detail", m.memDetailActive())
 	}
 	return raised + "\n" + m.styles().accent.Render(strings.Repeat(m.horizontalRule(), max(0, w)))
 }
@@ -269,21 +270,11 @@ func (m *appModel) memCardLines(e memory.Entry, selected bool, w int) []string {
 			meta += " · " + age
 		}
 	}
-	rows := []string{st.purpose.Render(truncate(title, innerW)), st.path.Render(truncate(project, innerW)), st.muted.Render(truncate(meta, innerW))}
-	for i, row := range rows {
-		marker := "  "
-		if selected {
-			marker = st.accent.Render(m.selectionMarker())
-		}
-		row = marker + row
-		if selected {
-			row = m.paintBackground(st.selected.Width(w).Render(row), true)
-		} else {
-			row = st.base.Width(w).Render(row)
-		}
-		rows[i] = row
-	}
-	return rows
+	return m.paintCard([]string{
+		st.purpose.Render(truncate(title, innerW)),
+		st.path.Render(truncate(project, innerW)),
+		st.muted.Render(truncate(meta, innerW)),
+	}, selected, m.memDetailActive(), w)
 }
 
 // memLine is one rendered detail line; src is its 1-based source

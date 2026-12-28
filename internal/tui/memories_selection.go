@@ -44,6 +44,55 @@ func (st *memoriesState) syncSelection() {
 	st.shown, st.shownQuery = shown, query
 }
 
+// memPlace is what the user was looking at when a filter or search
+// input opened.
+type memPlace struct {
+	sel                   int
+	reading               bool // the detail was active
+	shown                 memShown
+	shownQuery            string
+	scroll                int
+	activeLine, activeCol int
+	matchNotice           string
+}
+
+// startEditing opens an input. Both work on the list, so it becomes
+// active.
+func (st *memoriesState) startEditing(input string) {
+	st.place = memPlace{
+		sel: st.sel, reading: st.detailActive(), shown: st.shown, shownQuery: st.shownQuery,
+		scroll: st.detailScroll, activeLine: st.activeLine, activeCol: st.activeCol,
+	}
+	if st.notice == st.matchNotice {
+		st.place.matchNotice = st.matchNotice
+	}
+	st.editing = input
+	st.showList()
+}
+
+// returnToMemory goes back to where startEditing was called. If that
+// memory has changed since, syncSelection drops the scroll and match
+// position again; if it is gone, the list stays active.
+func (m *appModel) returnToMemory() {
+	st, place := m.mem, m.mem.place
+	if !st.selectEntryByID(place.shown.id) {
+		st.sel = place.sel
+		st.clampSel()
+		if _, ok := st.selectedEntry(); ok && place.shown.id != "" {
+			st.notice = memoryGone
+		}
+		return
+	}
+	st.shown, st.shownQuery = place.shown, place.shownQuery
+	st.detailScroll, st.activeLine, st.activeCol = place.scroll, place.activeLine, place.activeCol
+	if st.notice == "" || st.notice == st.matchNotice {
+		st.notice, st.matchNotice = place.matchNotice, place.matchNotice
+	}
+	if place.reading {
+		st.focus, st.detailOpen = memFocusDetail, !m.isWide()
+	}
+}
+
 // matchStop is one place n and N move to: a wrapped row of the raw
 // view on which a match starts.
 type matchStop struct {

@@ -19,8 +19,14 @@ func TestVisualFrameDimensions(t *testing.T) {
 		}
 		plain := strings.Split(ansi.Strip(view), "\n")
 		iw, ih, x, y := m.viewport()
-		if plain[y+1] != strings.Repeat(" ", x)+strings.Repeat("─", iw)+strings.Repeat(" ", x) {
-			t.Error("header rule width")
+		// Beside each other, the panes are named in the header rule.
+		rule := strings.Repeat("─", iw)
+		if m.isWide() {
+			left, right := iw*45/100+1, iw-iw*45/100-2
+			rule = "━━ Sessions " + strings.Repeat("━", left-12) + "┬" + "── Overview " + strings.Repeat("─", right-12)
+		}
+		if plain[y+1] != strings.Repeat(" ", x)+rule+strings.Repeat(" ", x) {
+			t.Errorf("%v: header rule is %q", size, plain[y+1])
 		}
 		// The footer is pinned to the bottom: a full-width rule, then
 		// only key hints, ending with Quit on the last inner row.

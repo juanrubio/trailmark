@@ -61,12 +61,11 @@ type memoriesState struct {
 	catIdx       int
 	sessionScope memScope // the session scope as of the last visit
 
-	filterText    string
-	filterPrev    string
-	filterSelPrev int
-	filterIDPrev  string // the entry at filterSelPrev, which regrouping can move
+	filterText string
+	filterPrev string
 
-	editing       string // "", "filter", or "search"
+	editing       string   // "", "filter", or "search"
+	place         memPlace // where Esc returns from editing
 	searchQuery   string
 	searchPrev    string
 	searchActive  bool
@@ -132,7 +131,7 @@ func (m *appModel) adoptScope(s memScope) {
 	st.sessionScope, st.harness = s, s.harness
 	m.setMemProject(s.project, s.root)
 	st.sel, st.detailScroll, st.activeLine = 0, 0, 0
-	st.detailOpen, st.focus = false, memFocusList
+	st.showList()
 	st.recomputeMatches()
 }
 
@@ -220,6 +219,8 @@ func (m *appModel) loadMemoriesCmd() tea.Cmd {
 	}
 }
 
+const memoryGone = "The selected memory is no longer included; showing the nearest remaining entry."
+
 // onMemoriesLoaded applies a finished load, retaining the selected
 // entry by ID where it survives and otherwise landing on the
 // nearest remaining entry, mirroring session refresh behavior.
@@ -264,7 +265,7 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 	if !found {
 		st.sel = oldSel
 		if keepID != "" && len(entries) > 0 {
-			st.notice = "The selected memory is no longer included; showing the nearest remaining entry."
+			st.notice = memoryGone
 		}
 	}
 	st.clampSel()
@@ -308,6 +309,17 @@ func (st *memoriesState) selectedEntry() (memory.Entry, bool) {
 	return entries[st.sel], true
 }
 
+// detailActive reports whether keys go to the memory being read,
+// beside the list or in place of it.
+func (st *memoriesState) detailActive() bool {
+	return st.focus == memFocusDetail || st.detailOpen
+}
+
+// showList makes the list active, in place of an open memory.
+func (st *memoriesState) showList() {
+	st.detailOpen, st.focus = false, memFocusList
+}
+
 func (st *memoriesState) clampSel() {
 	n := len(st.visibleEntries())
 	if n == 0 {
@@ -340,10 +352,15 @@ func (st *memoriesState) committedQuery() string {
 }
 
 // afterScopeChange resets selection after harness, project, or
-// category changes, keeping an active search scoped to the new set.
+// category changes, keeping an active search scoped to the new set. A
+// memory being read stays open if it is still listed.
 func (st *memoriesState) afterScopeChange() {
 	st.sel = 0
 	st.recomputeMatches()
+	if st.detailActive() && st.selectEntryByID(st.shown.id) {
+		return
+	}
+	st.showList()
 	st.clampSel()
 }
 
@@ -392,7 +409,6 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if st.editing != "" {
 		return m.onMemoriesEditKey(msg)
 	}
-	detailFocused := st.focus == memFocusDetail || st.detailOpen
 	switch s {
 	case "?":
 		m.openHelp()
@@ -401,23 +417,19 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		m.closeMemories()
 	case "esc", "q":
-		switch {
-		case st.detailOpen:
-			st.detailOpen = false
-			st.focus = memFocusList
-		case st.focus == memFocusDetail:
-			st.focus = memFocusList
-		default:
+		if st.detailActive() {
+			st.showList()
+		} else {
 			m.closeMemories()
 		}
 	case "j", "down":
-		if detailFocused {
+		if st.detailActive() {
 			st.detailScroll++
 		} else {
 			st.moveSel(1)
 		}
 	case "k", "up":
-		if detailFocused {
+		if st.detailActive() {
 			if st.detailScroll > 0 {
 				st.detailScroll--
 			}
@@ -425,13 +437,13 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			st.moveSel(-1)
 		}
 	case "pgdown":
-		if detailFocused {
+		if st.detailActive() {
 			st.detailScroll += max(1, st.detailHeight)
 		} else {
 			st.moveSel(max(1, st.listHeight/3))
 		}
 	case "pgup":
-		if detailFocused {
+		if st.detailActive() {
 			st.detailScroll = max(0, st.detailScroll-max(1, st.detailHeight))
 		} else {
 			st.moveSel(-max(1, st.listHeight/3))
@@ -453,13 +465,10 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "/":
 		st.filterPrev = st.filterText
-		st.filterSelPrev = st.sel
-		e, _ := st.selectedEntry()
-		st.filterIDPrev = e.ID
-		st.editing = "filter"
+		st.startEditing("filter")
 	case "s":
 		st.searchPrev = st.searchQuery
-		st.editing = "search"
+		st.startEditing("search")
 	case "n":
 		m.memMatchStep(1)
 	case "N":
@@ -490,25 +499,20 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // onMemoriesEditKey follows onFilterKey conventions: the list filter
-// applies live and Esc restores the previous text and selection;
-// content search runs on Enter, like cross-session search.
+// applies live and Esc restores the previous text and place; content
+// search runs on Enter, like cross-session search.
 func (m *appModel) onMemoriesEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	st := m.mem
 	switch msg.String() {
 	case "esc":
 		if st.editing == "filter" {
 			st.filterText = st.filterPrev
-			st.sel = st.filterSelPrev
-			st.recomputeMatches()
-			if !st.selectEntryByID(st.filterIDPrev) {
-				st.clampSel()
-			}
 		} else {
 			st.searchQuery = st.searchPrev
-			st.recomputeMatches()
-			st.clampSel()
 		}
 		st.editing = ""
+		st.recomputeMatches()
+		m.returnToMemory()
 	case "enter":
 		if st.editing == "search" {
 			m.applyMemorySearch()

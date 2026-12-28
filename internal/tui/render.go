@@ -93,11 +93,7 @@ func (m *appModel) viewMain(w, h int) string {
 	}
 	var body string
 	if m.isWide() {
-		listW := w * 45 / 100
-		if listW < 30 {
-			listW = 30
-		}
-		overviewW := w - listW - 3
+		listW, overviewW := memSplit(w)
 		list := fitPane(m.renderList(listW-2, bodyH), listW-2, bodyH)
 		overview := fitPane(m.renderOverview(overviewW-2, bodyH), overviewW-2, bodyH)
 		divider := m.styles().rule.Render(strings.TrimSuffix(strings.Repeat(" "+m.verticalRule()+" \n", bodyH), "\n"))
@@ -126,13 +122,17 @@ func (m *appModel) renderHeader(w int) string {
 		bg := m.palette().raised
 		raised = m.restoreSurface(raised, bg)
 	}
+	rule := m.rule(w)
+	if m.isWide() && !m.overviewOpen {
+		rule = m.paneRule(w, "Sessions", "Overview", m.overviewActive())
+	}
 	if hint := m.indexingCoverageHint(); hint != "" {
 		if w < 110 {
 			hint = "Index new files: " + itoa(m.indexingDays()) + "d | , Settings"
 		}
-		return raised + "\n" + m.styles().muted.Render(truncate(hint, w)) + "\n" + m.rule(w)
+		return raised + "\n" + m.styles().muted.Render(truncate(hint, w)) + "\n" + rule
 	}
-	return raised + "\n" + m.rule(w)
+	return raised + "\n" + rule
 }
 
 func (m *appModel) renderFooter(w int) string {
@@ -280,21 +280,11 @@ func (m *appModel) cardLines(c card, selected bool, w int) []string {
 	} else {
 		meta += " · " + age
 	}
-	rows := []string{st.purpose.Render(truncate(purpose, innerW)), st.path.Render(truncate(path, innerW)), st.muted.Render(truncate(meta, innerW))}
-	for i, row := range rows {
-		marker := "  "
-		if selected {
-			marker = st.accent.Render(m.selectionMarker())
-		}
-		row = marker + indent + row
-		if selected {
-			row = m.paintBackground(st.selected.Width(w).Render(row), true)
-		} else {
-			row = st.base.Width(w).Render(row)
-		}
-		rows[i] = row
-	}
-	return rows
+	return m.paintCard([]string{
+		indent + st.purpose.Render(truncate(purpose, innerW)),
+		indent + st.path.Render(truncate(path, innerW)),
+		indent + st.muted.Render(truncate(meta, innerW)),
+	}, selected, m.overviewActive(), w)
 }
 
 // renderOverview renders the selected-session overview into h lines.
@@ -486,9 +476,9 @@ func (m *appModel) viewHelp(w, h int) string {
 		"q            Quit",
 		"", "Memories:",
 		"m / Esc      Back to sessions",
-		"Tab          Switch list/detail focus (wide)",
-		"/            Filter memories",
-		"s            Search memory content",
+		"Tab          Switch panes (wide only)",
+		"/            Filter the list; Esc returns to your place",
+		"s            Search memory content; Esc does the same",
 		"n / N        Next / previous search match",
 		"p / h        Project and harness selectors",
 		"a            Next set of categories",
