@@ -26,6 +26,16 @@ Sleep 1500ms
 Type "j"
 Sleep 2s
 
+# Read one overview in full screen, with its Markdown formatted.
+Enter
+Sleep 700ms
+Enter
+Sleep 3s
+Escape
+Sleep 500ms
+Escape
+Sleep 700ms
+
 # Search every session, then open a result at its match.
 Type "s"
 Sleep 700ms
@@ -55,6 +65,13 @@ Sleep 1500ms
 Type "r"
 Wait+Screen /new window/
 Sleep 3500ms
+Escape
+Sleep 700ms
+
+# See what a review of the past sessions would read; never start it.
+Type "b"
+Wait+Screen /New: \d+ sessions?/
+Sleep 4500ms
 Escape
 Sleep 700ms
 

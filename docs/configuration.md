@@ -419,7 +419,8 @@ project from the index does not delete its reviews.
 
 If the folder would be inside the project, or one of its worktrees, Trailmark
 offers no review, so that session text cannot be committed by accident. Set
-`TRAILMARK_DATA_DIR` to a folder outside it.
+`TRAILMARK_DATA_DIR` to a folder outside it. [The guide](session-review.md) says
+how a review works.
 
 ## Missing Claude Code sessions
 

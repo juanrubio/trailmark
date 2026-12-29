@@ -78,8 +78,9 @@ agent logs to be interesting; the tests need neither.
   [benchmarks.md](docs/benchmarks.md),
   [validation.md](docs/validation.md),
   [tmux-design.md](docs/tmux-design.md) (opening conversations),
-  [session-review-design.md](docs/session-review-design.md) (reviewing
-  past sessions),
+  [session-review.md](docs/session-review.md) (the guide to reviewing
+  past sessions) and its
+  [design](docs/session-review-design.md),
   [memory-browser-plan.md](docs/memory-browser-plan.md), and
   [web-interface-plan.md](docs/web-interface-plan.md) (a deferred
   proposal, not implemented).

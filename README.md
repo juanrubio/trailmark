@@ -4,7 +4,7 @@ A local, keyboard-first TUI for remembering recent coding-agent work, browsing w
 
 See what you worked on over the last few days, recognize each session's purpose and project path, and resume it, fork it, or start a clean session in that area, in tmux or in the same terminal. Works with Claude Code, Codex, and Antigravity (`agy`). Press `m` to browse the memories Claude Code and Codex have saved — read-only, searchable, and clearly a separate mode from the session list.
 
-![Trailmark in action: browsing recent coding sessions, searching all of them and opening a match, finding a project by typing, choosing where to resume a session, and reading saved memories](docs/media/showcase.gif)
+![Trailmark in action: browsing recent coding sessions, searching all of them and opening a match, finding a project by typing, choosing where to resume a session, preparing a review of past sessions, and reading saved memories](docs/media/showcase.gif)
 
 *Recorded from the application using fictional sessions and memories. [Recreate the demo](tapes/README.md).*
 
@@ -24,6 +24,7 @@ Close every open Trailmark window before starting a new version. The first start
 - **Find a project:** press `p` and type part of its name or path. A repository's directories and worktrees are grouped under it.
 - **Choose how to continue:** compare a session's purpose, directory, and latest context before choosing resume, fork, or a clean session. `Enter` then opens it in a tmux session named after the project, `o` in this terminal, and `c` copies the command.
 - **Inspect when needed:** press `t` to read a transcript with its Markdown formatted, or `s` to search the text of every session in scope and open a result at its match.
+- **Look back:** press `b`, and your own agent reads the past sessions of the project and lists what they show together: instructions you repeat, loose ends, decisions that no file explains. See [the guide](docs/session-review.md).
 - **Browse saved memories:** press `m` to open the read-only Memories view for Claude Code and Codex memory stores, with filters, full-text search, formatted Markdown, and explicit `R` refresh.
 
 ### Main keys
@@ -37,6 +38,7 @@ Close every open Trailmark window before starting a new version. The first start
 | `t` | Read the transcript; `[` and `]` move between matches |
 | `v` | Switch between formatted text and its source |
 | `r`, `f`, `n` | Resume, fork, or start a clean session: open it or copy the command |
+| `b` | Review the past sessions of the project with your own agent |
 | `x` | See what runs in tmux, and attach to it |
 | `c` | Copy a directory, message, or other context |
 | `m` | Switch between sessions and memories |
@@ -75,13 +77,18 @@ Close every open Trailmark window before starting a new version. The first start
 - Add your own options to every command of a harness with [`agent_options`](docs/configuration.md#configuration).
 - Copy selected context together with its source reference.
 
+**Reviewing past sessions**
+
+- `b` prepares what is new in the sessions of a project, of all harnesses, and starts Claude Code, Codex or Antigravity on it, with instructions that come with Trailmark. The agent checks each point against the project as it is today and shows at most 12 findings with their sources, for you to mark.
+- You see first how much will be read and whose provider it goes to. Trailmark checks the quotes, keeps your findings, and gives the next review only what is new. [The guide](docs/session-review.md) says what is read, where it is kept, and how to delete it.
+
 **Memories**
 
 - Notes and consolidated sections by default, with harness, project, and category filters, content search with source locations, formatted Markdown (`v` shows the source with line numbers), and source status (`i`). Project scope is labelled Unknown/global rather than guessed, and extra locations are added with the `memory_roots` config key or in settings.
 
 **Privacy and settings**
 
-- Source logs and memory files are read-only and session data stays on-device, with exclusion controls, cache clearing, and visible indexing status. Trailmark has no network features.
+- Source logs and memory files are read-only and session data stays on-device, with exclusion controls, cache clearing, and visible indexing status. Trailmark has no network features. An agent that you open sends what it reads to its own provider, also in a review.
 - When a log folder is temporarily missing or unreadable, its sessions stay listed and the folder is named.
 - Choose Green, Blue, Amber, or Monokai in settings (`,` → Theme); the choice is saved and adapts to light/dark terminals.
 - The launch interface is `trailmark`, `--help`, and `--version`; everything else lives inside the TUI.
