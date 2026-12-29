@@ -52,9 +52,6 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.transcript != nil {
 			m.revealInMessage(m.transcript)
 		}
-		if m.overviewFind.query != "" {
-			m.overviewFind.reveal = true
-		}
 		if wasWide != m.isWide() {
 			// Crossing the layout boundary must not strand focus in
 			// an invisible overview: overview focus becomes the
@@ -62,11 +59,11 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// when wide again.
 			if (m.focus == focusOverview || m.overviewOpen) && !m.peeking() {
 				m.focus = focusOverview
-				m.overviewOpen = !m.isWide()
+				m.overviewOpen = m.fullScreen || !m.isWide()
 			}
 			if m.mem != nil && (m.mem.focus == memFocusDetail || m.mem.detailOpen) {
 				m.mem.focus = memFocusDetail
-				m.mem.detailOpen = !m.isWide()
+				m.mem.detailOpen = m.mem.fullScreen || !m.isWide()
 			}
 		}
 		m.View() // normalize scroll offsets for the resized viewport
@@ -330,10 +327,10 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 	case "enter":
 		if m.isWide() {
 			m.focus = focusOverview
-			m.overviewScroll = 0
+			m.overviewToTop()
 		} else if _, ok := m.selected(); ok {
 			m.overviewOpen = true
-			m.overviewScroll = 0
+			m.overviewToTop()
 		}
 	case "w":
 		m.openSelector(selectorTime)
@@ -393,6 +390,7 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 type overviewPlace struct {
 	path   string
 	scroll int
+	layout overviewLayout // which scroll belongs to
 	find   overviewFindState
 	work   bool
 }
@@ -412,11 +410,11 @@ func (m *appModel) returnToOverview() {
 		if c.row.SourcePath == place.path {
 			m.sel = i
 			m.refreshDetail()
-			m.overviewScroll, m.overviewFind, m.workExpanded = place.scroll, place.find, place.work
+			m.overviewScroll, m.overviewLayout, m.overviewFind, m.workExpanded = place.scroll, place.layout, place.find, place.work
 			return
 		}
 	}
-	m.focus, m.overviewOpen = focusList, false
+	m.showSessionList()
 }
 
 func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
@@ -428,14 +426,18 @@ func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if c, ok := m.selected(); ok {
-			m.returnTo = &overviewPlace{c.row.SourcePath, m.overviewScroll, m.overviewFind, m.workExpanded}
+			m.returnTo = &overviewPlace{c.row.SourcePath, m.overviewScroll, m.overviewLayout, m.overviewFind, m.workExpanded}
 		}
 		return m.onListKey(s) // exactly as in the list
 	case "R":
 		return m, m.refresh()
 	case "tab", "shift+tab":
-		if m.isWide() {
+		if !m.overviewOpen {
 			m.focus = focusList
+		}
+	case "enter":
+		if _, ok := m.selected(); ok && !m.overviewOpen {
+			m.overviewOpen, m.fullScreen = true, true
 		}
 	case "e":
 		m.workExpanded = !m.workExpanded
@@ -486,8 +488,11 @@ func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 	case "x":
 		return m, m.openTmuxScreen()
 	case "esc", "q":
-		m.overviewOpen = false
-		m.focus = focusList
+		if m.twoPanesNext() {
+			m.overviewOpen, m.fullScreen = false, false
+		} else {
+			m.showSessionList()
+		}
 	case "j", "down", "k", "up", "pgdown", "pgup":
 		m.normalizeOverviewScroll() // normalize before applying a relative move
 		step := 1
@@ -568,7 +573,7 @@ func (m *appModel) afterListFilterEdit() {
 func (m *appModel) move(delta int) {
 	m.sel += delta
 	m.clampSelection()
-	m.overviewScroll = 0
+	m.overviewToTop()
 	m.refreshDetail()
 }
 
@@ -609,6 +614,9 @@ func (m *appModel) applySessions(sessions []index.SessionRow) {
 			found = true
 			break
 		}
+	}
+	if !found {
+		m.endFullScreen()
 	}
 	if !found && keep != "" && len(m.cards()) > 0 {
 		// UX: land on the nearest remaining entry and say why.
@@ -680,10 +688,11 @@ func (m *appModel) removeAbsentSessions(fresh []index.SessionRow) {
 	}
 	if !found {
 		m.sel = oldSel
+		m.endFullScreen()
 	}
 	m.clampSelection()
 	if keep != "" && !present[keep] {
-		m.overviewScroll = 0
+		m.overviewToTop()
 		m.detailFor = ""
 		m.notice = "The selected session is no longer included; showing the nearest remaining session."
 		if len(m.cards()) == 0 {
@@ -888,7 +897,7 @@ func (m *appModel) afterFilterChange() {
 	m.chooseAutomaticWindow()
 	m.sel = 0
 	m.clampSelection()
-	m.overviewScroll = 0
+	m.overviewToTop()
 	m.refreshDetail()
 }
 

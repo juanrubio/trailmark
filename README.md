@@ -30,7 +30,7 @@ Close every open Trailmark window before starting a new version. The first start
 
 | Key | Action |
 | --- | --- |
-| `↑` `↓` or `j` `k`, `Enter` | Select a session, open its overview |
+| `↑` `↓` or `j` `k`, `Enter` | Select a session, open its overview; `Enter` again reads it in full screen |
 | `p`, `w`, `h` | Choose project, time window, harness |
 | `/` | Filter the list; in an overview or transcript, find text in it |
 | `s` | Search the text of all sessions in scope |
@@ -59,6 +59,7 @@ Close every open Trailmark window before starting a new version. The first start
 **Reading**
 
 - Agent replies and memories are formatted: headings, lists, tables, links and code with syntax colors. Your own messages keep every character you typed. `v` switches to the source and back, and copying always copies the source.
+- On a wide terminal, `Enter` in the right pane shows an overview or a memory in full screen, and `Esc` returns to two panes at the same place.
 
 **Search**
 

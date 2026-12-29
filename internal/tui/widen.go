@@ -24,7 +24,7 @@ func (m *appModel) widenScope() {
 	m.manualProject, m.manualWindow = true, true
 	m.filterSelPrev = 0
 	m.sel = 0
-	m.overviewScroll = 0
+	m.overviewToTop()
 	m.clampSelection()
 	m.refreshDetail()
 }

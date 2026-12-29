@@ -2,7 +2,6 @@ package tui
 
 import (
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -87,7 +86,7 @@ func (c *memCache[V]) touch(key string) {
 // memDetailWidth is the width the detail pane is drawn at.
 func (m *appModel) memDetailWidth() int {
 	w, _, _, _ := m.viewport()
-	if !m.isWide() {
+	if m.mem.detailOpen || !m.isWide() {
 		return w
 	}
 	_, detailW := memSplit(w)
@@ -106,40 +105,6 @@ func (m *appModel) memBody(e memory.Entry, w int) *markdown.Layout {
 		st.bodies.put(key, body)
 	}
 	return body
-}
-
-// toggleMemSource switches between the formatted note and its source.
-// The text at the top of the pane stays there.
-func (m *appModel) toggleMemSource() {
-	st := m.mem
-	e, ok := st.selectedEntry()
-	top := st.detailScroll - st.bodyStart
-	st.raw = !st.raw
-	if !ok || top < 0 {
-		return // the details above the text are the same in both
-	}
-	w := m.memDetailWidth()
-	body, source := m.memBody(e, w), m.memWrappedRaw(e, w)
-	text := sanitizeText(e.Text)
-	first := e.TextLine // the source line on which the text starts
-	if first == 0 {
-		first = e.StartLine
-	}
-	row := 0
-	if st.raw {
-		line := first + strings.Count(text[:body.OffsetAt(top)], "\n")
-		row = sort.Search(len(source), func(i int) bool { return source[i].src >= line })
-	} else {
-		line := first
-		if top < len(source) {
-			line = source[top].src
-		} else if len(source) > 0 {
-			line = source[len(source)-1].src
-		}
-		row = body.RowAt(lineOffset(text, line-first))
-	}
-	m.memDetailLines(e, w) // where the body starts now
-	st.detailScroll = st.bodyStart + row
 }
 
 // lineOffset is where the nth line of a text starts, counted from 0.

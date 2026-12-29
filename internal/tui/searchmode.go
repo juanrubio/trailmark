@@ -40,6 +40,7 @@ type searchState struct {
 	// The reader's place in the overview of the selected session, which
 	// showing another one here would reset.
 	savedScroll   int
+	savedLayout   overviewLayout
 	savedFind     overviewFindState
 	savedExpanded bool // recorded work
 	ranScope      searchScope
@@ -126,6 +127,7 @@ func (m *appModel) openSearch() {
 		savedManual:  m.manualWindow,
 
 		savedScroll:   m.overviewScroll,
+		savedLayout:   m.overviewLayout,
 		savedFind:     m.overviewFind,
 		savedExpanded: m.workExpanded,
 	}
@@ -147,14 +149,19 @@ func (m *appModel) closeSearch() {
 	m.harness = m.search.savedHarness
 	m.sel = m.search.savedSel
 	m.manualWindow = m.search.savedManual
+	found := false
 	for i, c := range m.cards() {
 		if c.row.SourcePath == m.search.savedSource {
-			m.sel = i
-			m.overviewScroll, m.overviewFind, m.workExpanded = m.search.savedScroll, m.search.savedFind, m.search.savedExpanded
+			m.sel, found = i, true
+			m.overviewScroll, m.overviewLayout = m.search.savedScroll, m.search.savedLayout
+			m.overviewFind, m.workExpanded = m.search.savedFind, m.search.savedExpanded
 			break
 		}
 	}
 	m.search = nil
+	if !found {
+		m.endFullScreen()
+	}
 	m.clampSelection()
 	m.refreshDetail()
 }
@@ -446,7 +453,8 @@ func (m *appModel) openPeek(g searchGroup) {
 	}
 	st.peeking, st.peekFocus, st.peekedOpen = true, m.focus, m.overviewOpen
 	st.peekWide, st.peekExpanded = m.isWide(), expanded
-	m.focus, m.overviewOpen, m.overviewScroll = focusOverview, true, 0
+	m.focus, m.overviewOpen = focusOverview, true
+	m.overviewToTop()
 	m.notice = "Matched in " + g.field + ": " + purposeOrUnavailable(g.row)
 }
 
@@ -462,7 +470,7 @@ func (m *appModel) closePeek() {
 	m.focus, m.overviewOpen = st.peekFocus, st.peekedOpen
 	// A resize meanwhile applies to what was open underneath too.
 	if st.peekWide != m.isWide() && (m.focus == focusOverview || m.overviewOpen) {
-		m.focus, m.overviewOpen = focusOverview, !m.isWide()
+		m.focus, m.overviewOpen = focusOverview, m.fullScreen || !m.isWide()
 	}
 	m.expanded = st.peekExpanded
 	m.filterText = st.savedFilter
