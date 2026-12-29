@@ -38,6 +38,7 @@ func TestSubstantiveMatchesMarkersPrecisely(t *testing.T) {
 		"<turn_aborted_count is wrong",
 		"[Request interrupted by user] keeps appearing, why?",
 		"This session is being continued from a previous conversation, so reread the plan.",
+		"AGENTS.md instructions are ignored by the linter",
 	}
 	for _, text := range real {
 		if !adapter.Substantive(text) {
