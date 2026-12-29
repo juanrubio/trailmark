@@ -6,6 +6,7 @@ import (
 	"github.com/juanrubio/trailmark/internal/adapter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -164,6 +165,30 @@ func TestSidechainOutsideSubagentsDirectoryIsUnchanged(t *testing.T) {
 		`{"type":"user","sessionId":"old-session","isSidechain":true,"message":{"role":"user","content":"Synthetic old sidechain"}}`+"\n")
 	if s.ID != "old-session" || s.ParentID != "" || s.Store != project || !s.Sidechain {
 		t.Errorf("ID=%q ParentID=%q Store=%q Sidechain=%v, want the previous behaviour", s.ID, s.ParentID, s.Store, s.Sidechain)
+	}
+}
+
+// Older versions of Claude Code wrote the runs of subagents into the log
+// of the session that started them.
+func TestSubagentInTheLogOfItsSession(t *testing.T) {
+	line := func(role, sidechain, text string) string {
+		return `{"type":"` + role + `","sessionId":"main","isSidechain":` + sidechain + `,"message":{"role":"` + role + `","content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	}
+	s := writeLog(t, filepath.Join(t.TempDir(), "proj", "main.jsonl"),
+		line("user", "false", "Fix the parser")+line("assistant", "false", "I ask a helper.")+
+			line("user", "true", "Look for the parser")+line("assistant", "true", "It is in parse.go")+
+			line("assistant", "false", "Fixed."))
+	if s.Sidechain || s.Purpose != "Fix the parser" {
+		t.Errorf("Sidechain=%v Purpose=%q, want the session of a person", s.Sidechain, s.Purpose)
+	}
+	var said []string
+	for _, m := range s.Messages {
+		said = append(said, m.Role+": "+m.Text)
+	}
+	// The agent wrote the request to its helper, not the user.
+	want := []string{"user: Fix the parser", "assistant: I ask a helper.", "assistant: Look for the parser", "assistant: It is in parse.go", "assistant: Fixed."}
+	if !slices.Equal(said, want) {
+		t.Errorf("messages %q, want %q", said, want)
 	}
 }
 
