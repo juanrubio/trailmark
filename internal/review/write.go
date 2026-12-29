@@ -202,8 +202,8 @@ func (plan *Plan) text(start Start) string {
 	p := plan.Project
 	fmt.Fprintf(&b, "# Review of %s, %s\n\nProject folder: %s\n\n## Sessions\n", line(p.Name, titleLimit), start.Now.Format(dateLayout), line(p.Dir, contextLimit))
 	for _, part := range plan.Parts {
-		fmt.Fprintf(&b, "\n%d. %s, %s, messages %d to %d of %s", part.number, part.Session.Provider.Label(),
-			part.At.Local().Format(dateLayout), part.From, part.To, fallback(part.title(), "a session without a title"))
+		fmt.Fprintf(&b, "\n%d. %s, %s: %s", part.number, part.Session.Provider.Label(),
+			part.At.Local().Format(dateLayout), fallback(part.title(), "a session without a title"))
 		if part.Session.Partial {
 			b.WriteString(" (Trailmark could read its log only in part)")
 		}
@@ -211,8 +211,8 @@ func (plan *Plan) text(start Start) string {
 		if part.same > 0 {
 			fmt.Fprintf(&b, "   - %s the same messages\n", plural(part.same, "more session has", "more sessions have"))
 		}
-		for file := range part.files {
-			fmt.Fprintf(&b, "   - %s\n", part.fileName(file))
+		for i, file := range part.files {
+			fmt.Fprintf(&b, "   - %s, messages %d to %d\n", part.fileName(i), file.from, file.to)
 		}
 	}
 	if len(plan.Parts) == 0 {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/juanrubio/trailmark/internal/config"
+	"github.com/juanrubio/trailmark/internal/review/reviewtest"
 )
 
 func TestAPureCopyIsNotRead(t *testing.T) {
@@ -155,7 +156,7 @@ func TestTheFirstStatusCounts(t *testing.T) {
 func TestWhatADeveloperMessageShows(t *testing.T) {
 	w := newWorld(t)
 	dir := w.repository("lantern")
-	w.codex("s1", dir, say{"developer", "Rules of the harness"}, typed("Go"), answer("Yes."))
+	w.codex("s1", dir, reviewtest.Developer("Rules of the harness"), typed("Go"), answer("Yes."))
 	text := read(t, w.start(w.plan(dir)), "sessions", "01-1.md")
 	if !strings.Contains(text, "\n[1] Inserted: instructions, 20 characters\n") || strings.Contains(text, "Rules") {
 		t.Errorf("text:\n%s", text)
