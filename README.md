@@ -23,8 +23,8 @@ Close every open Trailmark window before starting a new version. The first start
 - **Remember recent work:** scan a seven-day overview across projects and agents without having to enter a search query.
 - **Find a project:** press `p` and type part of its name or path. A repository's directories and worktrees are grouped under it.
 - **Choose how to continue:** compare a session's purpose, directory, and latest context before choosing resume, fork, or a clean session. `Enter` then opens it in a tmux session named after the project, `o` in this terminal, and `c` copies the command.
-- **Inspect when needed:** press `t` to read a transcript, or `s` to search the text of every session in scope and open a result at its match.
-- **Browse saved memories:** press `m` to open the read-only Memories view for Claude Code and Codex memory stores, with filters, full-text search, rendered/raw Markdown, and explicit `R` refresh.
+- **Inspect when needed:** press `t` to read a transcript with its Markdown formatted, or `s` to search the text of every session in scope and open a result at its match.
+- **Browse saved memories:** press `m` to open the read-only Memories view for Claude Code and Codex memory stores, with filters, full-text search, formatted Markdown, and explicit `R` refresh.
 
 ### Main keys
 
@@ -35,6 +35,7 @@ Close every open Trailmark window before starting a new version. The first start
 | `/` | Filter the list; in an overview or transcript, find text in it |
 | `s` | Search the text of all sessions in scope |
 | `t` | Read the transcript; `[` and `]` move between matches |
+| `v` | Switch between formatted text and its source |
 | `r`, `f`, `n` | Resume, fork, or start a clean session: open it or copy the command |
 | `x` | See what runs in tmux, and attach to it |
 | `c` | Copy a directory, message, or other context |
@@ -55,6 +56,10 @@ Close every open Trailmark window before starting a new version. The first start
 - The overview shows recorded models, reasoning effort, Git context, token usage, and latest-turn outcome. Press `e` with Overview focused to expand recorded file and command activity; missing provider data is explicitly unavailable.
 - When a list filter finds nothing in the current scope but matches elsewhere, `Tab` widens the scope to show those sessions.
 
+**Reading**
+
+- Agent replies and memories are formatted: headings, lists, tables, links and code with syntax colors. Your own messages keep every character you typed. `v` switches to the source and back, and copying always copies the source.
+
 **Search**
 
 - Search runs over conversation and tool text within the current project, time, and harness scope, and lists the best-matching sessions with highlighted snippets. A word also matches longer words that start with it (`deploy` finds *deployment*); quotes find an exact phrase.
@@ -71,7 +76,7 @@ Close every open Trailmark window before starting a new version. The first start
 
 **Memories**
 
-- Notes and consolidated sections by default, with harness, project, and category filters, content search with source locations, rendered Markdown (`v` toggles raw source), and source status (`i`). Project scope is labelled Unknown/global rather than guessed, and extra locations are added with the `memory_roots` config key or in settings.
+- Notes and consolidated sections by default, with harness, project, and category filters, content search with source locations, formatted Markdown (`v` shows the source with line numbers), and source status (`i`). Project scope is labelled Unknown/global rather than guessed, and extra locations are added with the `memory_roots` config key or in settings.
 
 **Privacy and settings**
 
@@ -121,7 +126,7 @@ unchanged files and retries the interrupted file. Source logs stay read-only.
 
 ## Technology direction
 
-Go, using the Charm TUI stack described in the PRD: Bubble Tea v2, Bubbles, and Lip Gloss v2, with Glamour for rendered memory Markdown. Cobra handles the minimal launch interface.
+Go, using the Charm TUI stack described in the PRD: Bubble Tea v2, Bubbles, and Lip Gloss v2, with goldmark and chroma behind a Markdown renderer of its own. Cobra handles the minimal launch interface.
 
 ## Development
 

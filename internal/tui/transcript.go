@@ -227,6 +227,8 @@ func (m *appModel) onTranscriptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.transcriptMatchStep(t, -1)
 	case "e":
 		t.expandAll = !t.expandAll
+	case "v":
+		m.keepTranscriptTop(t, func() { m.showSource = !m.showSource })
 	case "enter":
 		if msg, ok := t.current(); ok {
 			t.expanded[msg.Seq] = !t.expanded[msg.Seq]
@@ -392,7 +394,7 @@ func (m *appModel) transcriptFooter(t *transcriptState) string {
 	if t.searching {
 		return m.styles().path.Render("Search this session: "+oneLine(t.query)+"_  (") + m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel") + m.styles().path.Render(")")
 	}
-	parts := []string{m.shortcutHints("  ", "↑↓/jk", "Select", "J/K", "Scroll line", "PgUp/PgDown", "Page"), m.shortcutHints("  ", "/", "Search", "[ ]", "Matches", "e", "Expand tools", "Enter", "Toggle", "c", "Copy", "Esc", "Back")}
+	parts := []string{m.shortcutHints("  ", "↑↓/jk", "Select", "J/K", "Scroll line", "PgUp/PgDown", "Page", "v", switchLabel(m.showSource)), m.shortcutHints("  ", "/", "Search", "[ ]", "Matches", "e", "Expand tools", "Enter", "Toggle", "c", "Copy", "Esc", "Back")}
 	if t.status != "" {
 		parts = append([]string{m.styles().path.Render(t.status)}, parts...)
 	}

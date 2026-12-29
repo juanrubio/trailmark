@@ -76,6 +76,29 @@ func (m *appModel) paintLine(line markdown.Line) string {
 	return b.String()
 }
 
+// formatMessage formats a text of a session. What was typed keeps its
+// marks: it is often not meant as Markdown.
+func (m *appModel) formatMessage(text string, w int, typed bool) *markdown.Layout {
+	return markdown.Format(text, markdown.Options{Width: w, Prose: proseWidth, Keep: typed || m.keepMarks()})
+}
+
+// notFormatted is a note for the heading of a text that is shown as its
+// source, or "".
+func notFormatted(l *markdown.Layout) string {
+	if why := whySource(l); why != "" {
+		return " · Not formatted: " + why
+	}
+	return ""
+}
+
+// switchLabel names what v changes to.
+func switchLabel(source bool) string {
+	if source {
+		return "Formatted"
+	}
+	return "Source"
+}
+
 // whySource says why a text is shown as its source although it should be
 // formatted, or "".
 func whySource(l *markdown.Layout) string {

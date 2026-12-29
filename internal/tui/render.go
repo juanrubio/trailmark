@@ -164,7 +164,7 @@ func (m *appModel) renderFooter(w int) string {
 		if find := m.overviewFindFooter(); find != "" {
 			lines = append(lines, m.styles().path.Render(find))
 		}
-		lines = append(lines, m.hintLines(w, "↑↓/jk", "Scroll", "PgUp/PgDown", "Page", "/", "Find", "[ ]", "Matches", "e", "Work", "Esc", "Back", "?", "Help")...)
+		lines = append(lines, m.hintLines(w, "↑↓/jk", "Scroll", "PgUp/PgDown", "Page", "/", "Find", "[ ]", "Matches", "e", "Work", "v", switchLabel(m.showSource), "Esc", "Back", "?", "Help")...)
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
 	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "x", "tmux", "?", "Help", "q", "Quit")...)
@@ -289,6 +289,7 @@ func (m *appModel) cardLines(c card, selected bool, w int) []string {
 
 // renderOverview renders the selected-session overview into h lines.
 func (m *appModel) renderOverview(w, h int) string {
+	m.overviewPlaced = nil
 	c, ok := m.selected()
 	if !ok {
 		return ""
@@ -304,6 +305,17 @@ func (m *appModel) renderOverview(w, h int) string {
 		start := len(lines)
 		lines = append(lines, rendered...)
 		blocks = append(blocks, overviewFindBlock{source: ansi.Strip(source), start: start, end: len(lines), prefix: prefix})
+	}
+	// A text of the session, under a heading that also says if it is not
+	// formatted. It is painted once it is known which part is on screen.
+	appendText := func(heading, which int, text string) {
+		t := m.overviewText(which, text, w)
+		if note := notFormatted(t.body); note != "" {
+			lines[heading] += m.styles().muted.Render(note)
+		}
+		m.overviewPlaced = append(m.overviewPlaced, placedText{t, which, len(lines)})
+		blocks = append(blocks, overviewFindBlock{text: t, start: len(lines), end: len(lines) + len(t.rows)})
+		lines = append(lines, t.rows...)
 	}
 	purpose := purposeOrUnavailable(row)
 	appendBlock(purpose, strings.Split(m.styles().purpose.Render(strings.Join(wrap(purpose, w), "\n")), "\n"), 0)
@@ -330,20 +342,22 @@ func (m *appModel) renderOverview(w, h int) string {
 	appendBlock(purpose, wrap(purpose, w), 0)
 	lines = append(lines, "", m.styles().muted.Render("Initial request"))
 	if ov != nil && ov.InitialRequest != "" {
-		request := expandTabs(sanitizeText(ov.InitialRequest))
-		appendBlock(request, wrap(request, w), 0)
+		appendText(len(lines)-1, initialRequest, ov.InitialRequest)
 	} else {
 		lines = append(lines, "Initial request unavailable")
 	}
 	lines = append(lines, "", m.styles().muted.Render("Latest exchange"))
 	if ov != nil && (ov.LatestUser != "" || ov.LatestAssistant != "") {
 		if ov.LatestUser != "" {
-			user := "User: " + expandTabs(sanitizeText(ov.LatestUser))
-			appendBlock(user, wrap(user, w), 0)
+			lines = append(lines, m.styles().accent.Render("User"))
+			appendText(len(lines)-1, latestUser, ov.LatestUser)
 		}
 		if ov.LatestAssistant != "" {
-			reply := expandTabs(sanitizeText(ov.LatestAssistant))
-			appendBlock("Agent reported: "+reply, wrap(m.styles().gold.Render("Agent reported:")+" "+reply, w), 0)
+			if ov.LatestUser != "" {
+				lines = append(lines, "")
+			}
+			lines = append(lines, m.styles().gold.Render("Agent reported"))
+			appendText(len(lines)-1, latestReply, ov.LatestAssistant)
 		}
 	} else {
 		lines = append(lines, "Latest exchange unavailable")
@@ -386,13 +400,16 @@ func (m *appModel) renderOverview(w, h int) string {
 	}
 	bodyH := max(1, h-len(actions))
 	m.overviewViewportHeight = bodyH
-	lines = m.applyOverviewFind(lines, blocks, bodyH)
+	m.applyOverviewFind(lines, blocks, bodyH)
 	if m.workReveal {
 		m.overviewScroll = workHeading
 		m.workReveal = false
 	}
 	m.overviewScroll = scrollStart(len(lines), m.overviewScroll, bodyH)
-	lines = lines[m.overviewScroll:]
+	from, to := m.overviewScroll, min(len(lines), m.overviewScroll+bodyH)
+	m.paintOverview(lines, from, to)
+	m.highlightOverviewMatches(lines, from, to)
+	lines = lines[from:]
 	return fitPane(windowLines(lines, 0, bodyH), w, bodyH) + "\n" + strings.Join(actions, "\n")
 }
 
@@ -461,6 +478,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"h            Harness selector",
 		"/            Filter list or find in overview/transcript",
 		"[ / ]        Previous / next find match",
+		"v            Formatted text or its source (also in Memories)",
 		"e            Expand children / overview work / transcript tools",
 		"R            Refresh: apply new activity or rescan",
 		"t            Transcript at the latest exchange",
@@ -482,7 +500,6 @@ func (m *appModel) viewHelp(w, h int) string {
 		"n / N        Next / previous search match",
 		"p / h        Project and harness selectors",
 		"a            Next set of categories",
-		"v            Rendered / raw source",
 		"o            Open referenced note or session",
 		"c            Copy memory with its source",
 		"i            Memory sources and coverage",
@@ -769,24 +786,4 @@ func (m *appModel) viewport() (w, h, x, y int) {
 		y = 1
 	}
 	return max(1, w-2*x), max(1, h-2*y), x, y
-}
-
-// wrapTranscript preserves explicit paragraphs and their indentation while
-// preferring word boundaries. Oversized individual tokens still hard-wrap.
-func wrapTranscript(s string, w int) []string {
-	if w <= 0 {
-		return strings.Split(s, "\n")
-	}
-	var out []string
-	for _, line := range strings.Split(strings.ReplaceAll(s, "\t", "    "), "\n") {
-		indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
-		if len(indent) >= w {
-			out = append(out, wrapPreserve(line, w)...)
-			continue
-		}
-		for _, part := range strings.Split(ansi.Wrap(strings.TrimPrefix(line, indent), w-len(indent), ""), "\n") {
-			out = append(out, indent+part)
-		}
-	}
-	return out
 }

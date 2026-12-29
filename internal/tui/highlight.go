@@ -2,7 +2,6 @@ package tui
 
 import (
 	"strings"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -51,7 +50,8 @@ func (m *appModel) applyMarks(msg marksMsg) {
 		t.status = "Highlighting unavailable for this session."
 		return
 	}
-	t.marked = msg.marked
+	// A message whose match is in its marks turns into its source.
+	m.keepTranscriptTop(t, func() { t.marked = msg.marked })
 	m.revealInMessage(t)
 }
 
@@ -63,62 +63,6 @@ func renderSnippet(snippet string, style lipgloss.Style) string {
 	for _, part := range parts[1:] {
 		match, rest, _ := strings.Cut(part, index.MatchEnd)
 		out += "[" + style.Render(match) + "]" + rest
-	}
-	return out
-}
-
-// markLines accents the matches of a marked message in its wrapped
-// lines. Wrapping only changes whitespace, so the two are aligned by
-// counting the other characters, which keeps phrases that wrap and
-// long tokens that are split.
-func markLines(lines []string, marked string, style lipgloss.Style) []string {
-	var matched []bool // one per non-space rune
-	inside := false
-	for _, r := range sanitizeText(marked) {
-		switch {
-		case string(r) == index.MatchStart:
-			inside = true
-		case string(r) == index.MatchEnd:
-			inside = false
-		case !unicode.IsSpace(r):
-			matched = append(matched, inside)
-		}
-	}
-	at := 0
-	out := make([]string, len(lines))
-	for i, line := range lines {
-		var b, run, gap strings.Builder
-		flush := func() {
-			if run.Len() > 0 {
-				b.WriteString(style.Render(run.String()))
-				run.Reset()
-			}
-			b.WriteString(gap.String())
-			gap.Reset()
-		}
-		for _, r := range line {
-			if unicode.IsSpace(r) {
-				gap.WriteRune(r)
-				continue
-			}
-			hit := at < len(matched) && matched[at]
-			at++
-			switch {
-			case !hit:
-				flush()
-				b.WriteRune(r)
-			default:
-				if run.Len() == 0 {
-					b.WriteString(gap.String())
-				} else {
-					run.WriteString(gap.String())
-				}
-				gap.Reset()
-				run.WriteRune(r)
-			}
-		}
-		flush()
-		out[i] = b.String()
 	}
 	return out
 }

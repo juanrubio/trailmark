@@ -152,30 +152,30 @@ func (l Line) start() int {
 	return start
 }
 
-// Shows reports whether a match can be shown: some of it is on screen,
-// and so is every letter and digit in it.
-func (l *Layout) Shows(match Range) bool {
-	match.Start, match.End = max(0, match.Start), min(len(l.src), match.End)
-	if match.Start >= match.End {
+// Shows reports whether every match can be shown: some of it is on
+// screen, and so is every letter and digit in it.
+func (l *Layout) Shows(matches []Range) bool {
+	if len(matches) == 0 || l.Reason != Formatted {
 		return true
 	}
-	shown := make([]bool, match.End-match.Start)
-	any := false
+	shown := make([]bool, len(l.src))
 	for _, line := range l.Lines {
 		for _, s := range line.Spans {
-			if s.Start < 0 {
-				continue
-			}
-			for i := max(s.Start, match.Start); i < min(s.End, match.End); i++ {
-				shown[i-match.Start], any = true, true
+			for i := max(0, s.Start); i < s.End; i++ {
+				shown[i] = true
 			}
 		}
 	}
-	if !any {
-		return false
-	}
-	for i, r := range l.src[match.Start:match.End] {
-		if !shown[i] && isWord(r) {
+	for _, match := range matches {
+		some := match.Start >= match.End
+		for i, r := range l.src[match.Start:match.End] {
+			if shown[match.Start+i] {
+				some = true
+			} else if isWord(r) {
+				return false
+			}
+		}
+		if !some {
 			return false
 		}
 	}

@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -35,6 +36,9 @@ func TestMarksHidden(t *testing.T) {
 		{"bullets", "- a\n- b\n  - c\n* d", lines("• a", "• b", "  • c", "• d")},
 		{"loose list", "- a\n\n- b", lines("• a", "", "• b")},
 		{"numbers", "9. a\n10. b", lines(" 9. a", "10. b")},
+		{"numbers from a hundred", "100. a\n7. b", lines("100. a", "101. b")},
+		{"tabs around cells", "|\ta\t|b|\n|-|-|\n|c|\td|", lines("a │ b", "──┼──", "c │ d")},
+		{"numbers of one digit", "8. a\n9. b", lines("8. a", "9. b")},
 		{"numbers as shown elsewhere", "1. a\n1. b\n1. c", lines("1. a", "2. b", "3. c")},
 		{"tasks", "- [ ] a\n- [x] b", lines("[ ] a", "[x] b")},
 		{"task with a tab", "- [\t] a", "[ ] a"},
@@ -45,7 +49,7 @@ func TestMarksHidden(t *testing.T) {
 		{"indented code", "a\n\n    b\n      c", lines("a", "", "  b", "    c")},
 		{"table", "| a | bbb |\n|---|---:|\n| cc | d |", lines("a  │ bbb", "───┼────", "cc │   d")},
 		{"escapes", `\*a\* 1\. C:\dir`, `*a* 1. C:\dir`},
-		{"references", "a &amp; b &lt;c&gt; &copy; &nosuch; &#65;", "a & b <c> © &nosuch; A"},
+		{"references", "a &amp; b &lt;c&gt; &copy; &nosuch; &#65;&#x42;&#X43;", "a & b <c> © &nosuch; ABC"},
 		{"unsafe references stay", "&#27;[31m &#x9b; &#8206;a &#0;", "&#27;[31m &#x9b; &#8206;a &#0;"},
 		{"html", "a <b>c</b>\n\n<div>\nx\n</div>", lines("a <b>c</b>", "", "<div>", "x", "</div>")},
 		{"hard break", "a  \nb\\\nc", lines("a", "b", "c")},
@@ -69,7 +73,11 @@ func TestMarksKept(t *testing.T) {
 		{"numbers", "1. a\n1. b", lines("1. a", "1. b")},
 		{"table", "|a|bbb|\n|---|:-:|\n|cccc|d|", lines("| a    | bbb |", "| ---  | :-: |", "| cccc | d   |")},
 		{"table without outer pipes", "a|bbb\n-|-\ncccc|d", lines("a    | bbb", "-    | -", "cccc | d")},
+		{"table with code", "|a|\n|-|\n|`b`|\n|c d|", lines("| a   |", "| -   |", "| `b` |", "| c d |")},
 		{"code", "```go\na\n```", lines("  ```go", "  a", "  ```")},
+		{"code in a quote", "> ```go\n> a\n> ```\n> b", lines(">   ```go", ">   a", ">   ```", "> b")},
+		{"headings", "# a\n## b\n\nc\nd\n===\ne", lines("# a", "## b", "", "c", "d", "===", "", "e")},
+		{"heading at the end", "a\n\n# b\n", lines("a", "", "# b")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := show(Format(c.src, Options{Width: 80, Keep: true})); got != c.want {
@@ -94,11 +102,11 @@ func spanStyle(t *testing.T, l *Layout, text string) Style {
 }
 
 func TestStyles(t *testing.T) {
-	src := "# one\n\n### three\n\n**bold *both*** ~~gone~~ `code` [link](https://example.com)\n\n> quote\n\n```sh\nls\n```\n"
+	src := "# one\n\n## two\n\n### three\n\n|head|\n|-|\n|cell|\n\n**bold *both*** ~~gone~~ `code` [link](https://example.com)\n\n> quote\n\n```sh\nls\n```\n"
 	for _, keep := range []bool{false, true} {
 		l := Format(src, Options{Width: 80, Keep: keep})
 		for text, want := range map[string]Style{
-			"one": Bold | Accent, "three": Bold, "bold": Bold, "both": Bold | Italic,
+			"one": Bold | Accent, "two": Bold | Accent, "three": Bold, "head": Bold, "cell": 0, "bold": Bold, "both": Bold | Italic,
 			"gone": Strike, "code": Code, "link": Link, "quote": 0, "sh": Block | Muted, "ls": Block,
 		} {
 			if got := spanStyle(t, l, text); got != want {
@@ -109,6 +117,38 @@ func TestStyles(t *testing.T) {
 	hidden := Format(src, Options{Width: 80})
 	if got := spanStyle(t, hidden, "(https://example.com)"); got != Muted {
 		t.Errorf("address has style %b", got)
+	}
+}
+
+// The marks have the style of what they mark.
+func TestStylesOfMarks(t *testing.T) {
+	src := "Title\n=====\n\n**a** *b* ~~c~~ ~d~\n\n|head|\n|----|\n|`cell`|\n\n> ```go\n> x\n> ```\n"
+	l := Format(src, Options{Width: 80, Keep: true})
+	for text, want := range map[string]Style{
+		"Title": Bold | Accent, "=====": Bold | Accent, "**a**": Bold, "*b*": Italic, "~~c~~": Strike, "~d~": Strike,
+		"head": Bold, "----": Muted, "`cell`": Code, "```go": Block | Muted, "x": Block,
+	} {
+		if got := spanStyle(t, l, text); got != want {
+			t.Errorf("style of %q is %b, want %b", text, got, want)
+		}
+	}
+	if got := l.Lines[len(l.Lines)-1].Spans; got[len(got)-2].Style != Block|Muted {
+		t.Errorf("the closing fence is not muted: %+v", got)
+	}
+}
+
+func TestRead(t *testing.T) {
+	src := "- one **two**[three](https://a.b), [d].\n- a phrase that wraps\n\n|x|a cell that wraps|\n|-|-|\n|y|z|\n\n[d]: e"
+	var b strings.Builder
+	l := Format(src, Options{Width: 16})
+	for _, p := range l.Read() {
+		b.WriteString(p.Before + p.Text)
+		if row := []rune(l.Lines[p.Row].Text()); !strings.HasPrefix(string(row[p.Col:]), p.Text) {
+			t.Errorf("%q is not at column %d of %q", p.Text, p.Col, string(row))
+		}
+	}
+	if got, want := b.String(), "one twothree (https://a.b), d.\na phrase that wraps\nx\na cell that wraps\ny\nz\n[d]: e"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 
@@ -133,6 +173,15 @@ func TestLinksThatMayBeOpened(t *testing.T) {
 	}
 }
 
+// nested is a list in a list, and so on.
+func nested(levels int) string {
+	var b strings.Builder
+	for i := range levels {
+		b.WriteString(strings.Repeat("  ", i) + "- " + strconv.Itoa(i) + "\n")
+	}
+	return b.String()
+}
+
 func TestWrapping(t *testing.T) {
 	for _, c := range []struct {
 		name, src string
@@ -150,6 +199,12 @@ func TestWrapping(t *testing.T) {
 		{"code", "```\n  a = b(c, d)\n  abcdefgh\n```", Options{Width: 10}, lines("    a =", "  b(c, d)", "    abcdef", "  gh")},
 		{"tabs wider than a row", "```\n\t\t\ta\n```", Options{Width: 8}, lines("  a")},
 		{"prose is narrower than code", "one two three\n\n```\none two three\n```", Options{Width: 20, Prose: 8}, lines("one two", "three", "", "  one two three")},
+		{"prose with marks too", "one two three\n\n```\none two three\n```", Options{Width: 20, Prose: 8, Keep: true}, lines("one two", "three", "", "  ```", "  one two three", "  ```")},
+		{"characters that stand for others", strings.Repeat("&amp;", 12), Options{Width: 5}, lines("&&&&&", "&&&&&", "&&")},
+		{"accents of their own", "aaae\u0301bbb", Options{Width: 4}, lines("aaae\u0301", "bbb")},
+		{"deep lists", nested(11), Options{Width: 80}, lines(
+			"• 0", "  • 1", "    • 2", "      • 3", "        • 4", "          • 5", "            • 6", "              • 7",
+			"                • 8", "                • 9", "                • 10")},
 		{"joined", "one\ntwo\n\nthree", Options{Width: 20, Join: true}, lines("one two", "", "three")},
 		{"joined with marks", "one\ntwo\n\nthree", Options{Width: 20, Join: true, Keep: true}, lines("one two", "", "three")},
 		{"cells wrap", "|a|b|\n|-|-|\n|one two three|four five six|", Options{Width: 21}, lines("a         │ b", "──────────┼──────────", "one two   │ four five", "three     │ six")},
@@ -164,9 +219,9 @@ func TestWrapping(t *testing.T) {
 }
 
 func TestATableKeepsCellsTheHeaderHasNoColumnFor(t *testing.T) {
-	l := Format("|a|b|\n|-|-|\n|c|d|extra|", Options{Width: 80})
-	if !strings.Contains(show(l), "extra") {
-		t.Errorf("a cell is missing:\n%s", show(l))
+	l := Format("**x**\n\n|a|b|\n|-|-|\n|c|d|extra|", Options{Width: 80})
+	if want := lines("x", "", "|a|b|", "|-|-|", "|c|d|extra|"); show(l) != want || l.Reason != Formatted {
+		t.Errorf("reason %d, got:\n%s", l.Reason, show(l))
 	}
 }
 
@@ -198,6 +253,20 @@ func TestPositions(t *testing.T) {
 	}
 }
 
+func TestTheFirstCharacterHasAPlace(t *testing.T) {
+	l := Format("abc", Options{Width: 80})
+	first := Range{0, 1}
+	if rows := l.Rows(first); len(rows) != 1 || !l.Shows([]Range{first}) {
+		t.Errorf("rows %v", rows)
+	}
+	if got := l.Lines[0].Mark([]Range{first}).Spans[0]; got.Text != "a" || got.Style != Match {
+		t.Errorf("marked %+v", got)
+	}
+	if got := l.Read(); len(got) != 1 || got[0].Text != "abc" {
+		t.Errorf("read %+v", got)
+	}
+}
+
 func TestShows(t *testing.T) {
 	src := "a [docs](https://example.com) **b** &amp; <https://example.com>\n\n```go\nx\n```"
 	l := Format(src, Options{Width: 80})
@@ -208,13 +277,16 @@ func TestShows(t *testing.T) {
 	for s, want := range map[string]bool{
 		"docs": true, "example": true, "**b**": true, "**": false, "&amp;": true, "```": false, "go": true, "docs](https": true,
 	} {
-		if got := l.Shows(at(s)); got != want {
+		if got := l.Shows([]Range{at("docs"), at(s)}); got != want {
 			t.Errorf("Shows(%q) = %v", s, got)
 		}
 	}
 	same := "[Docs](Docs)"
-	if l := Format(same, Options{Width: 80}); l.Shows(Range{7, 11}) {
+	if l := Format(same, Options{Width: 80}); l.Shows([]Range{{7, 11}}) {
 		t.Error("an address that is left out counts as shown")
+	}
+	if !Source(src, 80).Shows([]Range{at("**")}) {
+		t.Error("the source shows everything")
 	}
 }
 

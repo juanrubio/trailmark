@@ -59,7 +59,7 @@ func newStyles(light, noColor bool, names ...string) themeStyles {
 		}
 		return base.Foreground(lipgloss.Color(hex))
 	}
-	st := themeStyles{gold: fg(p.warning), raised: fg(p.text), base: base, accent: fg(p.accent), muted: fg(p.muted), heading: fg(p.text).Bold(true), purpose: fg(p.text).Bold(true), selected: base.Bold(true), path: fg(p.path), rule: fg(p.separator), match: base.Bold(true), modeBadge: base.Bold(true)}
+	st := themeStyles{gold: fg(p.warning), raised: fg(p.text), base: base, accent: fg(p.accent), muted: fg(p.muted), heading: fg(p.text).Bold(true), purpose: fg(p.text).Bold(true), selected: base.Bold(true), path: fg(p.path), rule: fg(p.separator), match: base.Bold(true).Reverse(true), modeBadge: base.Bold(true)}
 	if !noColor {
 		st.base = fg(p.text).Background(lipgloss.Color(p.panel))
 		st.raised = fg(p.text).Background(lipgloss.Color(p.raised))

@@ -173,6 +173,9 @@ type appModel struct {
 	overviewFind           overviewFindState
 	overviewViewportHeight int // current scrollable area, excluding pinned actions
 	overviewScroll         int
+	showSource             bool // messages are shown as written, not formatted
+	overviewTexts          [overviewTextCount]*overviewText
+	overviewPlaced         []placedText // as last drawn, from the top
 	returnTo               *overviewPlace
 	notice                 string
 	failedRoots            []string

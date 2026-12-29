@@ -20,6 +20,7 @@ type overviewMatch struct {
 }
 type overviewFindBlock struct {
 	source             string
+	text               *overviewText // instead of source
 	start, end, prefix int
 }
 type overviewFindState struct {
@@ -34,7 +35,7 @@ type overviewFindState struct {
 // shows the same text at the same width does not search it again.
 type overviewFindCache struct {
 	query   string
-	lines   []string // the rendered text, before highlighting
+	lines   []string // what is shown, before highlighting
 	blocks  []overviewFindBlock
 	matches []overviewMatch
 }
@@ -94,17 +95,16 @@ func (m *appModel) overviewFindFooter() string {
 	return fmt.Sprintf("Overview match %d of %d · %s", f.current+1, len(f.matches), query)
 }
 
-// Find visible text only. Slice the styled source by terminal cells when
-// inserting highlights, so ANSI attributes never become searchable text.
-// Only the lines about to be shown are highlighted.
-func (m *appModel) applyOverviewFind(lines []string, blocks []overviewFindBlock, height int) []string {
+// applyOverviewFind finds the matches in what is shown, which excludes
+// escape codes, and scrolls to the current one if it must be revealed.
+func (m *appModel) applyOverviewFind(lines []string, blocks []overviewFindBlock, height int) {
 	f := &m.overviewFind
 	f.matches = nil
 	if f.query == "" {
 		f.current = 0
 		f.reveal = false
 		f.cache = overviewFindCache{}
-		return lines
+		return
 	}
 	c := &f.cache
 	if c.query != f.query || !slices.Equal(c.lines, lines) || !slices.Equal(c.blocks, blocks) {
@@ -114,7 +114,7 @@ func (m *appModel) applyOverviewFind(lines []string, blocks []overviewFindBlock,
 	if len(f.matches) == 0 {
 		f.current = 0
 		f.reveal = false
-		return lines
+		return
 	}
 	f.current = max(0, min(f.current, len(f.matches)-1))
 	if f.reveal {
@@ -127,23 +127,18 @@ func (m *appModel) applyOverviewFind(lines []string, blocks []overviewFindBlock,
 		}
 		f.reveal = false
 	}
-	// The caller shows height lines from the clamped scroll, except
-	// that it may still move to the work section afterwards.
-	from := scrollStart(len(lines), m.overviewScroll, height)
-	to := from + height
-	if m.workReveal {
-		from, to = 0, len(lines)
-	}
-	m.highlightOverviewMatches(lines, from, to)
-	return lines
 }
 
-// highlightOverviewMatches styles the match parts on lines from..to.
+// highlightOverviewMatches styles the match parts on lines from..to,
+// cutting the painted lines by cells.
 // Each line is put together once from the original: cutting a line that
 // was already highlighted repeats its escape codes, which grows
 // exponentially with the matches on it.
 func (m *appModel) highlightOverviewMatches(lines []string, from, to int) {
 	f := &m.overviewFind
+	if len(f.matches) == 0 {
+		return
+	}
 	// A match spans at most as many lines as it has characters.
 	reach := utf8.RuneCountInString(f.query)
 	first := sort.Search(len(f.matches), func(i int) bool { return f.matches[i].line >= from-reach })
@@ -159,6 +154,8 @@ func (m *appModel) highlightOverviewMatches(lines []string, from, to int) {
 			}
 		}
 	}
+	// Rendering the text itself would leave gaps at its spaces.
+	match, current := newInk(m.styles().match), newInk(m.styles().match.Underline(true))
 	for n, on := range marks {
 		sort.Slice(on, func(i, j int) bool { return on[i].start < on[j].start })
 		line := lines[n]
@@ -167,13 +164,13 @@ func (m *appModel) highlightOverviewMatches(lines []string, from, to int) {
 		at, runes := 0, 0 // where the line is copied to, in cells and runes
 		for _, mk := range on {
 			start := at + lipgloss.Width(string(plain[runes:mk.start]))
-			style := m.styles().match
+			codes := match
 			if mk.current {
-				style = style.Underline(true)
+				codes = current
 			}
 			text := string(plain[mk.start:mk.end])
 			b.WriteString(ansi.Cut(line, at, start))
-			b.WriteString(style.Render(text))
+			b.WriteString(codes.on + text + codes.off)
 			at, runes = start+lipgloss.Width(text), mk.end
 		}
 		b.WriteString(ansi.Cut(line, at, lipgloss.Width(line)))
@@ -244,8 +241,17 @@ func blockSegments(lines []string, block overviewFindBlock, source string) []fin
 
 func appendBlockMatches(matches []overviewMatch, lines []string, block overviewFindBlock, needle string) []overviewMatch {
 	source := string([]rune(block.source)) // invalid bytes become one rune each
+	var segments []findSegment
+	if block.text != nil {
+		source, segments = block.text.findable()
+		segments = slices.Clone(segments)
+		for i := range segments {
+			segments[i].line += block.start
+		}
+	} else {
+		segments = blockSegments(lines, block, source)
+	}
 	lower := strings.Map(unicode.ToLower, source)
-	segments := blockSegments(lines, block, source)
 	length := utf8.RuneCountInString(needle)
 	first := 0        // earliest segment a later match can still reach
 	at, runes := 0, 0 // position in lower, in bytes and in runes

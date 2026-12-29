@@ -23,8 +23,8 @@ var lineBreakers = strings.NewReplacer("\n", " ", "\t", " ")
 
 // expandTabs replaces tabs with spaces up to the next four-cell stop,
 // which is also how Markdown reads them, so the block structure is
-// unchanged. Glamour measures a tab as zero cells, and lines holding
-// one would overflow the pane.
+// unchanged. A tab measures as zero cells, and lines holding one would
+// overflow the pane.
 func expandTabs(s string) string {
 	if !strings.Contains(s, "\t") {
 		return s

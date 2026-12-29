@@ -3,9 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"unicode"
-
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/juanrubio/trailmark/internal/index"
 )
@@ -38,38 +35,11 @@ func (m *appModel) revealInMessage(t *transcriptState) {
 	w, h, _, _ := m.viewport()
 	height := m.transcriptBodyHeight(t, w, h)
 	layout := m.layoutTranscript(t, w)
-	line := layout.cursorLine + matchLine(layout.blocks[t.cursor], sanitizeText(t.marked[msg.Seq]), t.matchIn)
+	line := layout.cursorLine + layout.blocks[t.cursor].matchRow(t.matchIn)
 	base := scrollStart(layout.total(), layout.cursorLine-height/2, height)
 	top := scrollStart(layout.total(), base+t.lineScroll, height)
 	if line < top || line >= top+height {
 		top = scrollStart(layout.total(), line-height/2, height)
 	}
 	t.lineScroll = top - base
-}
-
-// matchLine is the line of a rendered message on which its nth marked
-// match starts. As in markLines, the two are aligned by counting the
-// characters that wrapping does not change.
-func matchLine(block []string, marked string, nth int) int {
-	parts := strings.SplitN(marked, index.MatchStart, nth+2)
-	before := strings.Join(parts[:min(nth+1, len(parts))], "")
-	skip := countVisible(strings.ReplaceAll(before, index.MatchEnd, ""))
-	// The body lies between the heading and the closing blank and rule.
-	for i := 1; i < len(block)-2; i++ {
-		skip -= countVisible(ansi.Strip(block[i]))
-		if skip < 0 {
-			return i
-		}
-	}
-	return 0
-}
-
-func countVisible(s string) int {
-	n := 0
-	for _, r := range s {
-		if !unicode.IsSpace(r) {
-			n++
-		}
-	}
-	return n
 }

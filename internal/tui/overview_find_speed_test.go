@@ -96,7 +96,7 @@ func TestManyMatchesOnALineStaySmall(t *testing.T) {
 	m := testModel(t)
 	m.overviewFind.query = "a"
 	line := m.styles().purpose.Render(strings.Repeat("a ", 60))
-	out := m.applyOverviewFind([]string{line}, nil, 5)
+	out := m.findAndHighlight([]string{line}, nil, 5)
 	if len(out[0]) > 20_000 {
 		t.Fatalf("%d bytes for 60 matches", len(out[0]))
 	}
@@ -132,7 +132,7 @@ func TestOverviewFindMatchesFullSearch(t *testing.T) {
 							return out[from:min(len(out), from+h)], state, m.overviewScroll
 						}
 						wantView, wantFind, wantScroll := run(m.fullOverviewFind)
-						gotView, gotFind, gotScroll := run(m.applyOverviewFind)
+						gotView, gotFind, gotScroll := run(m.findAndHighlight)
 						if !slices.Equal(screen(gotView), screen(wantView)) || gotScroll != wantScroll || !reflect.DeepEqual(gotFind, wantFind) {
 							t.Fatalf("w=%d query=%q scroll=%d current=%d reveal=%v: scroll %d/%d, %d/%d matches\n%q\nwant\n%q", w, query, scroll, current, reveal, gotScroll, wantScroll, len(gotFind.matches), len(wantFind.matches), gotView, wantView)
 						}
@@ -141,6 +141,14 @@ func TestOverviewFindMatchesFullSearch(t *testing.T) {
 			}
 		}
 	}
+}
+
+// findAndHighlight does what renderOverview does with its lines.
+func (m *appModel) findAndHighlight(lines []string, blocks []overviewFindBlock, height int) []string {
+	m.applyOverviewFind(lines, blocks, height)
+	from := scrollStart(len(lines), m.overviewScroll, height)
+	m.highlightOverviewMatches(lines, from, min(len(lines), from+height))
+	return lines
 }
 
 // prose is n bytes of synthetic paragraphs.
@@ -289,8 +297,9 @@ func (m *appModel) fullOverviewFind(lines []string, blocks []overviewFindBlock, 
 			if i == f.current {
 				style = style.Underline(true)
 			}
+			codes := newInk(style)
 			line := lines[hit.line]
-			lines[hit.line] = ansi.Cut(line, 0, start) + style.Render(string(plain[hit.start:hit.end])) + ansi.Cut(line, end, lipgloss.Width(line))
+			lines[hit.line] = ansi.Cut(line, 0, start) + codes.on + string(plain[hit.start:hit.end]) + codes.off + ansi.Cut(line, end, lipgloss.Width(line))
 		}
 	}
 	return lines
