@@ -85,6 +85,7 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 	metadata := metadataReader{}
 	var customTitle, aiTitle, summary string
 	validRecords, nativeEvidence := 0, false
+	started := false // the conversation
 	err = adapter.ScanLines(f, func(line []byte, lineNo int) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -113,8 +114,8 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 		if s.CWD == "" {
 			s.CWD = rec.CWD
 		}
-		if rec.IsSidechain {
-			s.Sidechain = true
+		if !started && (rec.Type == "user" || rec.Type == "assistant") {
+			started, s.Sidechain = true, rec.IsSidechain
 		}
 		ts := adapter.ParseTime(rec.Timestamp)
 		if ts != nil {
@@ -140,6 +141,16 @@ func (a Adapter) ParseFile(ctx context.Context, path string) (*model.Session, er
 			if !ok {
 				s.ParseErrors++
 				s.Partial = true
+			}
+			if rec.IsSidechain && !s.Sidechain {
+				// Older versions wrote the run of a subagent into the log
+				// of its session. What it was asked to do is not from the
+				// user.
+				for i := range msgs {
+					if msgs[i].Role == "user" {
+						msgs[i].Role = "assistant"
+					}
+				}
 			}
 			s.Messages = append(s.Messages, msgs...)
 		}

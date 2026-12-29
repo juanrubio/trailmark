@@ -19,7 +19,10 @@ than simulated.
   request is used as a labeled request excerpt. `ai-title` records have
   been observed in logs; `custom-title` is known from the installed
   Claude Code but has not been observed in a log.
-- **Relationships:** `isSidechain` marks sidechain sessions. No
+- **Relationships:** a log whose conversation starts with an
+  `isSidechain` record is a sidechain session. Older versions of Claude
+  Code wrote the runs of subagents into the log of their session; what
+  such a run was asked to do is shown as text of the agent. No
   session-level fork or parent field was observed, so no relationship
   is inferred from message-level `parentUuid` values.
 - **Subagents:** a log anywhere below a `subagents` directory
