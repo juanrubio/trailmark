@@ -15,6 +15,7 @@ import (
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/continuation"
 	"github.com/juanrubio/trailmark/internal/index"
+	"github.com/juanrubio/trailmark/internal/markdown"
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
 	"github.com/juanrubio/trailmark/internal/scan"
@@ -122,6 +123,8 @@ type appModel struct {
 	scanCmd          tea.Cmd // background refresh command, may be nil
 
 	theme                      *themeStyles
+	inks                       map[markdown.Style]ink // for inkTheme
+	inkTheme                   *themeStyles
 	themeName, themeCachedName string
 	themeLight, themeNoColor   bool
 	ascii                      bool

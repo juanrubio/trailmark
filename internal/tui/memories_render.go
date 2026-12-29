@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"sort"
@@ -12,13 +11,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	extast "github.com/yuin/goldmark/extension/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
 
+	"github.com/juanrubio/trailmark/internal/markdown"
 	"github.com/juanrubio/trailmark/internal/memory"
 )
 
@@ -107,7 +101,7 @@ func (m *appModel) memFooter(w int) string {
 		lines = append(lines, m.styles().path.Render("Search content: "+st.searchQuery+"_  (")+m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel")+m.styles().path.Render(")"))
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", "Raw/rendered", "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", "Back")...)
+	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", "Source", "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", "Back")...)
 	return m.rule(w) + "\n" + m.footerLines(lines, w)
 }
 
@@ -277,16 +271,18 @@ func (m *appModel) memCardLines(e memory.Entry, selected bool, w int) []string {
 	}, selected, m.memDetailActive(), w)
 }
 
-// memLine is one rendered detail line; src is its 1-based source
-// line in raw mode (0 for headers and rendered output).
+// memLine is one detail line; src is its 1-based source line in raw
+// mode (0 for headers and formatted text).
 type memLine struct {
 	text string
 	part string // raw mode: the source text within text
 	src  int
+	body *markdown.Layout // formatted text: the line is a row of this
+	row  int
 }
 
 // memDetail renders the selected entry: header metadata first, then
-// the rendered Markdown or raw source, then recorded references.
+// the formatted text or raw source, then recorded references.
 func (m *appModel) memDetail(w, h int) string {
 	st := m.mem
 	st.detailHeight = h
@@ -311,12 +307,11 @@ func (m *appModel) memDetail(w, h int) string {
 		st.revealPending = false
 	}
 	st.detailScroll = scrollStart(len(lines), st.detailScroll, h)
-	texts := make([]string, 0, len(lines))
-	for _, l := range lines {
-		texts = append(texts, l.text)
+	var texts []string
+	for _, l := range lines[st.detailScroll:min(len(lines), st.detailScroll+h)] {
+		texts = append(texts, m.paintMemLine(l))
 	}
-	end := min(len(texts), st.detailScroll+h)
-	return strings.Join(texts[st.detailScroll:end], "\n")
+	return strings.Join(texts, "\n")
 }
 
 func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
@@ -402,9 +397,7 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 	if st.raw {
 		lines = append(lines, m.memRawLines(e, w)...)
 	} else {
-		for _, l := range m.memRenderedLines(e, w) {
-			add(l)
-		}
+		lines = append(lines, m.memBodyLines(e, w)...)
 	}
 	add("")
 	add(m.styles().muted.Render("References"))
@@ -471,354 +464,47 @@ func (m *appModel) memWrappedRaw(e memory.Entry, w int) []memLine {
 	return out
 }
 
-// escapeForGlamour escapes ampersands everywhere glamour would
-// entity-decode text, using glamour's own Markdown parser
-// (goldmark, same extensions) to identify the two regions it
-// does not decode: code-block contents and link/image
-// destinations (plus autolink URLs). Saved commands and URLs
-// keep their literal ampersands there; everything else — prose,
-// inline spans, HTML blocks, malformed links — is escaped, so
-// decoded control characters can never reach the terminal.
-func escapeForGlamour(s string) string {
-	if !strings.Contains(s, "&") {
-		return s
-	}
-	ranges := glamourLiteralRanges(s)
-	var b strings.Builder
-	b.Grow(len(s))
-	ri := 0
-	for i := 0; i < len(s); i++ {
-		for ri < len(ranges) && i >= ranges[ri][1] {
-			ri++
-		}
-		if s[i] != '&' {
-			b.WriteByte(s[i])
-			continue
-		}
-		if (ri < len(ranges) && i >= ranges[ri][0] && i < ranges[ri][1]) || safeNamedEntity(s[i+1:]) {
-			b.WriteByte('&')
-		} else {
-			b.WriteString("&amp;")
-		}
-	}
-	return b.String()
-}
+// noBody stands for the text of a note that has none.
+const noBody = "This entry has no body text. Press v for the raw source."
 
-func safeNamedEntity(rest string) bool {
-	for _, ent := range []string{"amp;", "lt;", "gt;", "quot;", "apos;"} {
-		if strings.HasPrefix(rest, ent) {
-			return true
+// memBodyLines is the formatted text of a note, or its source if it
+// cannot be formatted.
+func (m *appModel) memBodyLines(e memory.Entry, w int) []memLine {
+	if strings.TrimSpace(sanitizeText(e.Text)) == "" {
+		var lines []memLine
+		for _, l := range wrap(noBody, w) {
+			lines = append(lines, memLine{text: l})
 		}
-	}
-	return false
-}
-
-// glamourLiteralRanges returns sorted, merged byte ranges of s
-// that glamour renders without entity decoding: fenced/indented
-// code block contents, link and image destinations, and
-// autolink URL text.
-func glamourLiteralRanges(s string) [][2]int {
-	src := []byte(s)
-	md := goldmark.New(
-		goldmark.WithExtensions(extension.GFM, extension.DefinitionList),
-		goldmark.WithParserOptions(parser.WithAutoHeadingID()),
-	)
-	pctx := parser.NewContext()
-	doc := md.Parser().Parse(text.NewReader(src), parser.WithContext(pctx))
-	var ranges [][2]int
-	for _, ref := range pctx.References() {
-		if r, ok := referenceDestinationRange(src, ref.Label(), ref.Destination()); ok {
-			ranges = append(ranges, r)
-		}
-	}
-	// Autolink labels are located sequentially in document
-	// order with an advancing cursor, so an identical string
-	// inside a code span (a text segment that advances the
-	// cursor) or an earlier autolink can never be mistaken for
-	// the parsed autolink.
-	type spanEvent struct {
-		start, stop int
-		label       []byte // non-nil for autolinks
-		exempt      bool   // false for autolinks inside strikethrough
-	}
-	var events []spanEvent
-	// Glamour's strikethrough renderer flattens descendants and
-	// entity-decodes the whole text, so nothing inside one may
-	// be exempted — but its text and autolinks still consume
-	// their source occurrences during sequential location.
-	strikeDepth := 0
-	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if n.Kind() == extast.KindStrikethrough {
-			if entering {
-				strikeDepth++
-			} else {
-				strikeDepth--
-			}
-			return ast.WalkContinue, nil
-		}
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		// HTML blocks produce no text segments, so record their
-		// extent explicitly: the autolink cursor must advance
-		// past raw HTML, or a URL string inside it could be
-		// mistaken for a later autolink. (Blocks with inline
-		// children advance the cursor via their text segments.)
-		if n.Kind() == ast.KindHTMLBlock {
-			if segs := n.Lines(); segs.Len() > 0 {
-				events = append(events, spanEvent{start: segs.At(0).Start, stop: segs.At(segs.Len() - 1).Stop})
-			}
-		}
-		if strikeDepth > 0 {
-			switch n.Kind() {
-			case ast.KindAutoLink:
-				if al, ok := n.(*ast.AutoLink); ok {
-					if label := al.Label(src); len(label) > 0 {
-						events = append(events, spanEvent{label: label})
-					}
-				}
-				return ast.WalkSkipChildren, nil
-			case ast.KindText:
-				if t, ok := n.(*ast.Text); ok {
-					events = append(events, spanEvent{start: t.Segment.Start, stop: t.Segment.Stop})
-				}
-			}
-			return ast.WalkContinue, nil
-		}
-		switch n.Kind() {
-		case ast.KindFencedCodeBlock, ast.KindCodeBlock:
-			segs := n.Lines()
-			for i := 0; i < segs.Len(); i++ {
-				seg := segs.At(i)
-				ranges = append(ranges, [2]int{seg.Start, seg.Stop})
-			}
-			return ast.WalkSkipChildren, nil
-		case ast.KindLink, ast.KindImage:
-			var dest []byte
-			switch ln := n.(type) {
-			case *ast.Link:
-				dest = ln.Destination
-			case *ast.Image:
-				dest = ln.Destination
-			}
-			if r, ok := linkDestinationRange(n, src, dest); ok {
-				ranges = append(ranges, r)
-			}
-		case ast.KindAutoLink:
-			if al, ok := n.(*ast.AutoLink); ok {
-				if label := al.Label(src); len(label) > 0 {
-					events = append(events, spanEvent{label: label, exempt: true})
-				}
-			}
-			return ast.WalkSkipChildren, nil
-		case ast.KindText:
-			if t, ok := n.(*ast.Text); ok {
-				events = append(events, spanEvent{start: t.Segment.Start, stop: t.Segment.Stop})
-			}
-		}
-		return ast.WalkContinue, nil
-	})
-	cursor := 0
-	for _, ev := range events {
-		if ev.label == nil {
-			if ev.stop > cursor {
-				cursor = ev.stop
-			}
-			continue
-		}
-		// Whichever form (angle-bracketed or bare) occurs first
-		// at or after the cursor is this autolink's span;
-		// preferring one form could bind to a later copy.
-		angle := append(append([]byte("<"), ev.label...), '>')
-		start := -1
-		if k := bytes.Index(src[cursor:], angle); k >= 0 {
-			start = cursor + k + 1
-		}
-		if k := bytes.Index(src[cursor:], ev.label); k >= 0 {
-			if s := cursor + k; start < 0 || s < start {
-				start = s
-			}
-		}
-		if start < 0 {
-			continue
-		}
-		// Every autolink consumes its occurrence, exempt or not,
-		// so a later identical autolink binds to its own span.
-		cursor = start + len(ev.label)
-		if ev.exempt {
-			ranges = append(ranges, [2]int{start, cursor})
-		}
-	}
-	sort.Slice(ranges, func(i, j int) bool { return ranges[i][0] < ranges[j][0] })
-	merged := ranges[:0]
-	for _, r := range ranges {
-		if n := len(merged); n > 0 && r[0] <= merged[n-1][1] {
-			if r[1] > merged[n-1][1] {
-				merged[n-1][1] = r[1]
-			}
-			continue
-		}
-		merged = append(merged, r)
-	}
-	return merged
-}
-
-// referenceDestinationRange locates a link reference
-// definition's destination token in the source and exempts it
-// only when the raw token equals the parsed destination.
-// Labels match the parser's normalization loosely (case-folded,
-// whitespace-collapsed); anything unexpected yields no
-// exemption.
-func referenceDestinationRange(src, label, dest []byte) ([2]int, bool) {
-	norm := func(b []byte) string {
-		return strings.Join(strings.Fields(strings.ToLower(string(b))), " ")
-	}
-	for i := 0; i < len(src); i++ {
-		if src[i] != '[' {
-			continue
-		}
-		j := bytes.Index(src[i:], []byte("]:"))
-		if j < 0 {
-			break
-		}
-		if norm(src[i+1:i+j]) != norm(label) {
-			continue
-		}
-		k := i + j + 2
-		for k < len(src) && (src[k] == ' ' || src[k] == '\t' || src[k] == '\n') {
-			k++
-		}
-		if k >= len(src) {
-			break
-		}
-		if src[k] == '<' {
-			if e := bytes.IndexByte(src[k:], '>'); e > 1 && bytes.Equal(src[k+1:k+e], dest) {
-				return [2]int{k + 1, k + e}, true
-			}
-			continue
-		}
-		end := k
-		for end < len(src) && src[end] != ' ' && src[end] != '\t' && src[end] != '\n' {
-			end++
-		}
-		if bytes.Equal(src[k:end], dest) {
-			return [2]int{k, end}, true
-		}
-	}
-	return [2]int{}, false
-}
-
-// linkDestinationRange locates a parsed link/image destination
-// in the source: the token right after the "](" following the
-// link text. The parser has already validated the link, so a
-// balanced scan of that token is exact; anything unexpected
-// yields no exemption.
-func linkDestinationRange(n ast.Node, src, dest []byte) ([2]int, bool) {
-	lastStop := -1
-	_ = ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
-		if entering {
-			if t, ok := c.(*ast.Text); ok && t.Segment.Stop > lastStop {
-				lastStop = t.Segment.Stop
-			}
-		}
-		return ast.WalkContinue, nil
-	})
-	if lastStop < 0 {
-		return [2]int{}, false
-	}
-	// The destination must belong to this link: "](" immediately
-	// after the link text (allowing only closing emphasis
-	// markers between). Reference-style links have no inline
-	// destination here and must never exempt later text.
-	j := lastStop
-	for j < len(src) && (src[j] == '*' || src[j] == '_' || src[j] == '~') {
-		j++
-	}
-	if j+1 >= len(src) || src[j] != ']' || src[j+1] != '(' {
-		return [2]int{}, false
-	}
-	start := j + 2
-	if start >= len(src) {
-		return [2]int{}, false
-	}
-	// Only exempt when the raw token is exactly the parsed
-	// destination: any difference means the parser decoded
-	// entities or escapes, and the raw bytes stay escaped.
-	okRange := func(a, b int) ([2]int, bool) {
-		if bytes.Equal(src[a:b], dest) {
-			return [2]int{a, b}, true
-		}
-		return [2]int{}, false
-	}
-	if src[start] == '<' {
-		if j := bytes.IndexByte(src[start:], '>'); j > 1 {
-			return okRange(start+1, start+j)
-		}
-		return [2]int{}, false
-	}
-	depth := 0
-	for j := start; j < len(src); j++ {
-		switch src[j] {
-		case '\\':
-			j++
-		case '(':
-			depth++
-		case ')':
-			if depth == 0 {
-				if j == start {
-					return [2]int{}, false
-				}
-				return okRange(start, j)
-			}
-			depth--
-		case ' ', '\t', '\n':
-			if j == start {
-				return [2]int{}, false
-			}
-			return okRange(start, j)
-		}
-	}
-	return [2]int{}, false
-}
-
-// memRenderedLines is the rendered Markdown once its command has
-// delivered it, and plain wrapped sanitized text until then, in
-// no-color or ASCII mode, for oversized notes, and if glamour fails.
-func (m *appModel) memRenderedLines(e memory.Entry, w int) []string {
-	st := m.mem
-	if !m.noColor && !m.ascii {
-		if lines, ok := st.rendered.get(m.renderKey(e.ID, w)); ok && len(lines) > 0 {
-			return lines
-		}
-	}
-	key := e.ID + "|" + itoa(w)
-	if lines, ok := st.plain.get(key); ok {
 		return lines
 	}
-	lines := []string{"This entry has no body text. Press v for the raw source."}
-	if sanitized := sanitizeText(e.Text); strings.TrimSpace(sanitized) != "" {
-		lines = wrapTranscript(sanitized, w)
+	body := m.memBody(e, w)
+	lines := make([]memLine, len(body.Lines))
+	for i := range lines {
+		lines[i] = memLine{body: body, row: i}
 	}
-	st.plain.put(key, lines)
 	return lines
+}
+
+// paintMemLine is a line as it is drawn. Formatted text is only painted
+// when it is on screen.
+func (m *appModel) paintMemLine(l memLine) string {
+	if l.body != nil {
+		return m.paintLine(l.body.Row(l.row))
+	}
+	return l.text
 }
 
 // memModeLabel names what the body below shows.
 func (m *appModel) memModeLabel(e memory.Entry, w int) string {
-	st := m.mem
-	mode := "Rendered"
-	switch {
-	case st.raw:
-		mode = "Raw source"
-	case m.noColor || m.ascii:
-	case len(e.Text) > maxRenderedNoteBytes:
-		mode = "Plain text: note is larger than " + itoa(maxRenderedNoteBytes>>10) + " KiB, so Markdown is not rendered"
-	default:
-		if _, ok := st.rendered.get(m.renderKey(e.ID, w)); !ok && strings.TrimSpace(e.Text) != "" {
-			mode = "Plain text while rendering"
+	if m.mem.raw {
+		return "Raw source · v shows it formatted"
+	}
+	if strings.TrimSpace(e.Text) != "" {
+		if why := whySource(m.memBody(e, w)); why != "" {
+			return "Not formatted: " + why + " · v shows line numbers"
 		}
 	}
-	return mode + " · v toggles"
+	return "Formatted · v shows the source"
 }
 
 // memReferenceLines lists recorded references with their resolution

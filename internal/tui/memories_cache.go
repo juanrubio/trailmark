@@ -2,26 +2,17 @@ package tui
 
 import (
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
-	"charm.land/glamour/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
+	"github.com/juanrubio/trailmark/internal/markdown"
 	"github.com/juanrubio/trailmark/internal/memory"
 )
 
-const (
-	// maxRenderedNoteBytes is the largest note body rendered as
-	// Markdown. Glamour takes roughly 10 ms per KiB of mixed
-	// Markdown, so this is a few seconds in the background; beyond it
-	// the note stays plain text with a notice.
-	maxRenderedNoteBytes = 256 << 10
-	// memCacheEntries bounds each cache of laid-out note text. One
-	// note at the 2 MiB read cap is tens of thousands of lines.
-	memCacheEntries = 8
-)
+// memCacheEntries bounds each cache of laid-out note text. One note at
+// the 2 MiB read cap is tens of thousands of lines.
+const memCacheEntries = 8
 
 // memCache holds the most recently used values, at most
 // memCacheEntries of them. The zero value is ready to use.
@@ -82,8 +73,7 @@ func (st *memoriesState) keepLayouts(old, fresh *memory.Catalog) {
 	keep := func(key string) bool {
 		return slices.ContainsFunc(same, func(prefix string) bool { return strings.HasPrefix(key, prefix) })
 	}
-	st.rendered.retain(keep)
-	st.plain.retain(keep)
+	st.bodies.retain(keep)
 	st.rawLines.retain(keep)
 }
 
@@ -92,88 +82,6 @@ func (c *memCache[V]) touch(key string) {
 		c.order = slices.Delete(c.order, i, i+1)
 	}
 	c.order = append(c.order, key)
-}
-
-// memoryRenderedMsg carries one finished Markdown rendering. lines is
-// empty when glamour could not render the note.
-type memoryRenderedMsg struct {
-	gen   int // catalog generation; results for a replaced catalog are dropped
-	key   string
-	lines []string
-}
-
-func (m *appModel) markdownStyle() string {
-	if m.lightTheme {
-		return "light"
-	}
-	return "dark"
-}
-
-func (m *appModel) renderKey(id string, w int) string {
-	return id + "|" + itoa(w) + "|" + m.markdownStyle()
-}
-
-// memRenderCmd returns the rendering the visible detail pane is
-// waiting for, or nil. Only one runs at a time, so moving quickly
-// through large notes does not pile up work: when it finishes, the
-// note selected by then is rendered.
-func (m *appModel) memRenderCmd() tea.Cmd {
-	st := m.mem
-	if st == nil || !st.open || st.raw || st.sourcesOpen || (!m.isWide() && !st.detailOpen) {
-		return nil
-	}
-	e, ok := st.selectedEntry()
-	if !ok {
-		return nil
-	}
-	return m.memRenderCmdFor(e.ID, e.Text, m.memDetailWidth())
-}
-
-func (m *appModel) memRenderCmdFor(id, body string, w int) tea.Cmd {
-	st := m.mem
-	if st.renderPending || m.noColor || m.ascii || len(body) > maxRenderedNoteBytes || strings.TrimSpace(body) == "" {
-		return nil
-	}
-	key := m.renderKey(id, w)
-	if _, ok := st.rendered.get(key); ok {
-		return nil
-	}
-	st.renderPending = true
-	gen, style := st.catalogGen, m.markdownStyle()
-	return func() tea.Msg {
-		return memoryRenderedMsg{gen: gen, key: key, lines: renderMarkdown(body, w, style)}
-	}
-}
-
-func (m *appModel) onMemoryRendered(msg memoryRenderedMsg) {
-	st := m.mem
-	if st == nil {
-		return
-	}
-	st.renderPending = false
-	if msg.gen != st.catalogGen {
-		return
-	}
-	st.rendered.put(msg.key, msg.lines)
-	m.keepReadingPosition(msg)
-}
-
-// keepReadingPosition moves the detail scroll in proportion when a
-// rendering replaces the plain text being read: the two layouts have
-// different line counts, so the same offset would show other text.
-func (m *appModel) keepReadingPosition(msg memoryRenderedMsg) {
-	st := m.mem
-	e, ok := st.selectedEntry()
-	if !ok || st.raw || len(msg.lines) == 0 || st.detailScroll <= st.bodyStart {
-		return
-	}
-	w := m.memDetailWidth()
-	if msg.key != m.renderKey(e.ID, w) {
-		return
-	}
-	if plain, ok := st.plain.get(e.ID + "|" + itoa(w)); ok && len(plain) > 0 {
-		st.detailScroll = st.bodyStart + (st.detailScroll-st.bodyStart)*len(msg.lines)/len(plain)
-	}
 }
 
 // memDetailWidth is the width the detail pane is drawn at.
@@ -186,26 +94,63 @@ func (m *appModel) memDetailWidth() int {
 	return detailW - 2
 }
 
-// renderMarkdown renders sanitized Markdown to lines no wider than w.
-// Source text is sanitized before glamour ever sees it, including
-// entity-encoded controls glamour would otherwise decode.
-func renderMarkdown(body string, w int, style string) []string {
-	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle(style),
-		glamour.WithWordWrap(max(1, w)),
-	)
-	if err != nil {
-		return nil
+// memBody is the formatted text of a note. Callers must not modify it.
+func (m *appModel) memBody(e memory.Entry, w int) *markdown.Layout {
+	st, keep := m.mem, m.keepMarks()
+	key := e.ID + "|" + itoa(w) + "|" + strconv.FormatBool(keep)
+	body, ok := st.bodies.get(key)
+	if !ok {
+		// Lines of a paragraph are joined: notes are often wrapped at
+		// some width of their own.
+		body = markdown.Format(sanitizeText(e.Text), markdown.Options{Width: w, Prose: proseWidth, Keep: keep, Join: true})
+		st.bodies.put(key, body)
 	}
-	rendered, err := renderer.Render(escapeForGlamour(expandTabs(sanitizeText(body))))
-	if err != nil || rendered == "" {
-		return nil
+	return body
+}
+
+// toggleMemSource switches between the formatted note and its source.
+// The text at the top of the pane stays there.
+func (m *appModel) toggleMemSource() {
+	st := m.mem
+	e, ok := st.selectedEntry()
+	top := st.detailScroll - st.bodyStart
+	st.raw = !st.raw
+	if !ok || top < 0 {
+		return // the details above the text are the same in both
 	}
-	lines := strings.Split(strings.Trim(rendered, "\n"), "\n")
-	for i, l := range lines {
-		if lipgloss.Width(l) > w {
-			lines[i] = ansi.Truncate(l, w, "")
+	w := m.memDetailWidth()
+	body, source := m.memBody(e, w), m.memWrappedRaw(e, w)
+	text := sanitizeText(e.Text)
+	first := e.TextLine // the source line on which the text starts
+	if first == 0 {
+		first = e.StartLine
+	}
+	row := 0
+	if st.raw {
+		line := first + strings.Count(text[:body.OffsetAt(top)], "\n")
+		row = sort.Search(len(source), func(i int) bool { return source[i].src >= line })
+	} else {
+		line := first
+		if top < len(source) {
+			line = source[top].src
+		} else if len(source) > 0 {
+			line = source[len(source)-1].src
 		}
+		row = body.RowAt(lineOffset(text, line-first))
 	}
-	return lines
+	m.memDetailLines(e, w) // where the body starts now
+	st.detailScroll = st.bodyStart + row
+}
+
+// lineOffset is where the nth line of a text starts, counted from 0.
+func lineOffset(text string, n int) int {
+	at := 0
+	for ; n > 0; n-- {
+		next := strings.IndexByte(text[at:], '\n')
+		if next < 0 {
+			return len(text)
+		}
+		at += next + 1
+	}
+	return at
 }

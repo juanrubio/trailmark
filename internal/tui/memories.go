@@ -8,6 +8,7 @@ import (
 
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/index"
+	"github.com/juanrubio/trailmark/internal/markdown"
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
 )
@@ -89,12 +90,9 @@ type memoriesState struct {
 	notice        string
 
 	// Laid-out note text, replaced whenever the catalog is.
-	catalogGen    int
-	renderPending bool               // a Markdown rendering command is running
-	rendered      memCache[[]string] // glamour output by renderKey
-	plain         memCache[[]string]
-	rawLines      memCache[[]memLine]
-	bodyStart     int // detail line where the body last began
+	bodies    memCache[*markdown.Layout]
+	rawLines  memCache[[]memLine]
+	bodyStart int // detail line where the body last began
 
 	// Search snippets flattened and cut to snippetWidth, so that a
 	// frame does not redo it for every match.
@@ -249,7 +247,6 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 	}
 	st.keepLayouts(st.catalog, msg.catalog)
 	st.catalog = msg.catalog
-	st.catalogGen++
 	st.recomputeMatches()
 	entries := st.visibleEntries()
 	found := false
@@ -483,7 +480,7 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		st.catIdx = (st.catIdx + 1) % len(memCategorySets)
 		st.afterScopeChange()
 	case "v":
-		st.raw = !st.raw
+		m.toggleMemSource()
 	case "R":
 		st.notice = ""
 		return m, m.loadMemoriesCmd()

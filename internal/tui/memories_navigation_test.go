@@ -113,7 +113,6 @@ func TestMemoriesMatchStateResetsWithTheSelectedEntry(t *testing.T) {
 }
 
 func TestMemoriesRefreshKeepsThePositionOfUnchangedContent(t *testing.T) {
-	// Plain and rendered layouts of this text differ in length.
 	text := strings.Repeat("needleword\nand\nmore\n\n", 40)
 	m, loader := navModel(t, 120, navEntry("a", text))
 	send(m, "tab")
@@ -124,8 +123,7 @@ func TestMemoriesRefreshKeepsThePositionOfUnchangedContent(t *testing.T) {
 	at := m.mem.detailScroll
 	refresh := func() {
 		_, load := m.Update(key("R"))
-		_, render := m.Update(load())
-		runMemoryCmds(m, render)
+		m.Update(load())
 		m.View()
 	}
 	refresh()
@@ -136,21 +134,5 @@ func TestMemoriesRefreshKeepsThePositionOfUnchangedContent(t *testing.T) {
 	refresh()
 	if m.mem.detailScroll != 0 {
 		t.Errorf("changed content must start at the top, got %d", m.mem.detailScroll)
-	}
-}
-
-func TestMemoriesMatchNavigationWhileRenderingIsPending(t *testing.T) {
-	m, loader := memTestModel(t)
-	text := strings.Repeat("filler words here ", 600) + "needleword end"
-	loader.cat = &memory.Catalog{Sources: []memory.SourceStatus{{State: "ok"}}, Entries: []memory.Entry{navEntry("a", text)}}
-	render := openUnrendered(t, m)
-	searchFor(t, m, "needleword")
-	send(m, "n")
-	m.View()
-	at := m.mem.detailScroll
-	runMemoryCmds(m, render)
-	m.View()
-	if m.mem.detailScroll != at || !strings.Contains(strings.Join(strings.Fields(detailText(m)), ""), "needleword") {
-		t.Errorf("a late rendering moved the match: scroll %d then %d", at, m.mem.detailScroll)
 	}
 }
