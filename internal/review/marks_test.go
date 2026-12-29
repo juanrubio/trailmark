@@ -9,6 +9,7 @@ import (
 
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/model"
+	"github.com/juanrubio/trailmark/internal/review/reviewtest"
 )
 
 // harnesses write the same conversation as each harness records it.
@@ -128,11 +129,11 @@ func TestACopiedStartIsReadOnce(t *testing.T) {
 func TestTheSameRequestTwiceIsNotACopy(t *testing.T) {
 	w := newWorld(t)
 	dir := w.repository("lantern")
-	w.codex("s1", dir, say{"developer", "Rules"}, typed("<environment_context>x</environment_context>"), typed("Read the handoff and continue"), answer("Lamp is next."))
-	w.codex("s2", dir, say{"developer", "Rules"}, typed("<environment_context>x</environment_context>"), typed("Read the handoff and continue"), answer("Switch is next."))
+	w.codex("s1", dir, reviewtest.Developer("Rules"), typed("<environment_context>x</environment_context>"), typed("Read the handoff and continue"), answer("Lamp is next."))
+	w.codex("s2", dir, reviewtest.Developer("Rules"), typed("<environment_context>x</environment_context>"), typed("Read the handoff and continue"), answer("Switch is next."))
 	wantParts(t, "the same start", w.plan(dir), "s1:1-4 s2:1-4")
 	w.finish(dir, w.start(w.plan(dir)), "")
-	w.codex("s3", dir, say{"developer", "Rules"}, typed("<environment_context>x</environment_context>"), typed("Read the handoff and continue"), answer("Paint is next."))
+	w.codex("s3", dir, reviewtest.Developer("Rules"), typed("<environment_context>x</environment_context>"), typed("Read the handoff and continue"), answer("Paint is next."))
 	wantParts(t, "once more", w.plan(dir), "s3:1-4")
 }
 

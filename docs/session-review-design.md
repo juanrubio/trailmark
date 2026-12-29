@@ -1,7 +1,7 @@
 # Design: review your past sessions from Trailmark
 
 **Status: accepted on 2026-12-29 ([#101](https://github.com/juanrubio/trailmark/issues/101)).
-Step 1 of section 15 is implemented; nothing of it can be seen in Trailmark yet.**
+Steps 1 and 2 of section 15 are implemented; nothing of them can be seen in Trailmark yet.**
 Written against version 0.9.0.
 
 ## 1. Intent
@@ -337,8 +337,9 @@ review was never finished and its folder is gone, its conversation is read like 
   no folder given to tmux as an option, no control characters.
 - `c` writes the folder too, before it copies, because the command needs it. It starts
   nothing.
-- The arguments come from the `--help` of the three programs (28 December 2026). Step 2
-  tries them for real.
+- The arguments come from the `--help` of the three programs. On 29 December 2026 they were
+  tried with the made-up project in Claude Code and in Codex 0.180. Antigravity was not
+  tried: that needs a login. Its arguments only agree with the help of version 1.6.4.
 
 ## 11. Privacy
 

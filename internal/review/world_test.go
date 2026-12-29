@@ -2,8 +2,6 @@ package review
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +13,7 @@ import (
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/index"
 	"github.com/juanrubio/trailmark/internal/model"
+	"github.com/juanrubio/trailmark/internal/review/reviewtest"
 	"github.com/juanrubio/trailmark/internal/scan"
 )
 
@@ -98,31 +97,15 @@ func (w *world) worktree(repository, name string) string {
 }
 
 // say is one line of a log.
-type say struct{ who, text string }
+type say = reviewtest.Say
 
-func typed(text string) say  { return say{"user", text} }
-func answer(text string) say { return say{"agent", text} }
-func call(text string) say   { return say{"call", text} }
-func result(text string) say { return say{"output", text} }
+var typed, answer, call, result = reviewtest.User, reviewtest.Agent, reviewtest.Call, reviewtest.Output
 
-func (w *world) stamp() string {
-	w.line = w.line.Add(time.Minute)
-	return w.line.Format(time.RFC3339)
-}
-
-func (w *world) jsonl(path string, records []map[string]any) string {
-	w.t.Helper()
-	var b strings.Builder
-	for _, r := range records {
-		data, err := json.Marshal(r)
-		if err != nil {
-			w.t.Fatal(err)
-		}
-		b.Write(data)
-		b.WriteByte('\n')
-	}
-	w.write(path, b.String())
-	return path
+// session is the next one, a minute for each line.
+func (w *world) session(id, cwd string, lines []say) reviewtest.Session {
+	s := reviewtest.Session{ID: id, CWD: cwd, Start: w.line, Steps: lines}
+	w.line = w.line.Add(time.Duration(len(lines)) * time.Minute)
+	return s
 }
 
 func (w *world) claude(id, cwd string, lines ...say) string {
@@ -132,81 +115,26 @@ func (w *world) claude(id, cwd string, lines ...say) string {
 
 func (w *world) claudeAt(path, id, cwd string, lines ...say) string {
 	w.t.Helper()
-	records := []map[string]any{{"type": "system", "sessionId": id, "cwd": cwd}}
-	for i, l := range lines {
-		r := map[string]any{"type": "user", "sessionId": id, "cwd": cwd, "timestamp": w.stamp(), "uuid": fmt.Sprint(id, "-", i)}
-		var content any = l.text
-		role := "user"
-		switch l.who {
-		case "agent":
-			role, content = "assistant", []map[string]any{{"type": "text", "text": l.text}}
-		case "call":
-			role, content = "assistant", []map[string]any{{"type": "tool_use", "name": "Bash", "input": map[string]any{"command": l.text}}}
-		case "output":
-			content = []map[string]any{{"type": "tool_result", "content": l.text}}
-		}
-		r["type"], r["message"] = role, map[string]any{"role": role, "content": content}
-		records = append(records, r)
-	}
-	return w.jsonl(path, records)
+	return w.written(path, w.session(id, cwd, lines).Claude(path))
 }
 
 func (w *world) codex(id, cwd string, lines ...say) string {
 	w.t.Helper()
-	records := []map[string]any{{"type": "session_meta", "timestamp": w.stamp(), "payload": map[string]any{"id": id, "cwd": cwd}}}
-	for _, l := range lines {
-		var p map[string]any
-		switch l.who {
-		case "call":
-			p = map[string]any{"type": "function_call", "name": "shell", "arguments": l.text}
-		case "output":
-			p = map[string]any{"type": "function_call_output", "output": l.text}
-		default:
-			role := map[string]string{"agent": "assistant", "developer": "developer"}[l.who]
-			if role == "" {
-				role = "user"
-			}
-			p = map[string]any{"type": "message", "role": role, "content": []map[string]any{{"type": "text", "text": l.text}}}
-		}
-		records = append(records, map[string]any{"type": "response_item", "timestamp": w.stamp(), "payload": p})
-	}
-	return w.jsonl(filepath.Join(w.home, "codex", "sessions", "2026", "12", "01", "rollout-"+id+".jsonl"), records)
+	path := filepath.Join(w.home, "codex", "sessions", "2026", "12", "01", "rollout-"+id+".jsonl")
+	return w.written(path, w.session(id, cwd, lines).Codex(path))
 }
 
 func (w *world) agy(id, cwd string, lines ...say) string {
 	w.t.Helper()
-	app := filepath.Join(w.home, "agy")
-	db, err := sql.Open("sqlite", filepath.Join(app, "conversation_summaries.db"))
+	return w.written("", w.session(id, cwd, lines).Agy(filepath.Join(w.home, "agy")))
+}
+
+func (w *world) written(path string, err error) string {
+	w.t.Helper()
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	defer db.Close()
-	uris, _ := json.Marshal([]string{"file://" + cwd})
-	for _, stmt := range []string{
-		`CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT, nesting_depth INTEGER)`,
-		fmt.Sprintf(`INSERT OR REPLACE INTO conversation_summaries VALUES ('%s', '', '%s', '', 0)`, id, uris),
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			w.t.Fatal(err)
-		}
-	}
-	var records []map[string]any
-	for i, l := range lines {
-		r := map[string]any{"step_index": i, "source": "x", "created_at": w.stamp(), "content": l.text}
-		switch l.who {
-		case "agent":
-			r["type"] = "PLANNER_RESPONSE"
-		case "call":
-			r["type"], r["content"] = "PLANNER_RESPONSE", ""
-			r["tool_calls"] = []map[string]any{{"name": "run", "args": map[string]any{"command": l.text}}}
-		case "output":
-			r["type"] = "GENERIC"
-		default:
-			r["type"], r["content"] = "USER_INPUT", "<USER_REQUEST>\n"+l.text+"\n</USER_REQUEST>"
-		}
-		records = append(records, r)
-	}
-	return w.jsonl(filepath.Join(app, "brain", id, ".system_generated", "logs", "transcript_full.jsonl"), records)
+	return path
 }
 
 func (w *world) scan() {

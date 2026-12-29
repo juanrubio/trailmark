@@ -29,7 +29,9 @@ agent logs to be interesting; the tests need neither.
 ## Map of the repo
 
 - `cmd/trailmark/` — entrypoint. Thin by design; keep it that way.
-  `cmd/trailmark-bench/` is the indexing benchmark binary.
+  `cmd/trailmark-bench/` is the indexing benchmark binary, and
+  `cmd/trailmark-review-trial/` prepares a review of a made-up project
+  to try the review skill on.
 - `internal/cli/` — the minimal launch interface: `trailmark`,
   `--help`, and `--version` only. Operations live in the TUI.
 - `internal/tui/` — the Bubble Tea app: recent-work list, transcript
@@ -53,7 +55,10 @@ agent logs to be interesting; the tests need neither.
 - `internal/review/` — prepares past sessions for the user's own agent to
   review, and remembers what was read
   ([design](docs/session-review-design.md)). Nothing in the TUI uses it
-  yet.
+  yet. Its `reviewtest/` writes the made-up project and its logs.
+- `skills/` — the instructions Trailmark gives to that agent. They are
+  built into the program, so a change here needs a new build and a new
+  trial by hand in a real harness.
 - `internal/launch/` — opens a prepared command: the supervisor (a
   second copy of Trailmark that starts the agent and waits for it), the
   launch files, and what is known about conversations already open.
