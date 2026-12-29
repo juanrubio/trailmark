@@ -88,11 +88,9 @@ func TestMemoriesRenderedEntitiesCannotInjectControls(t *testing.T) {
 	if strings.Contains(content, "\x1b[8m") {
 		t.Error("entity-decoded conceal sequence reached the terminal")
 	}
-	// The word remains readable as ordinary text in rendered output.
-	lines := renderMemoryForTest(m, loader.cat.Entries[0], 100)
-	joined := strings.Join(lines, "\n")
-	if strings.Contains(joined, "\x1b[8m") {
-		t.Error("glamour output contains a source-injected conceal sequence")
+	// The word remains readable as ordinary text.
+	if joined := ansi.Strip(strings.Join(noteLines(m, loader.cat.Entries[0], 200), "")); !strings.Contains(joined, "&#x1b;[8mhiddenword") {
+		t.Errorf("the reference must be shown as it is written: %q", joined)
 	}
 }
 
@@ -317,112 +315,41 @@ func TestMemoriesLoadUsesSessionSnapshotNotDatabase(t *testing.T) {
 	}
 }
 
-func TestEscapeForGlamourPreservesLiteralContent(t *testing.T) {
-	in := "a && b\n\n```sh\nrun --a && run --b &#x1b;\n```\n\n    indented && code\n\n[link](https://example.invalid/?a=1&b=2) and fish & chips\n"
-	out := escapeForGlamour(in)
-	if !strings.Contains(out, "run --a && run --b &#x1b;") {
-		t.Error("fenced code (parser-identified) keeps literal ampersands")
+func TestMemoriesTextCannotBecomeControls(t *testing.T) {
+	m, _ := memTestModel(t)
+	openMemoriesForTest(t, m)
+	const hidden = "&#x1b;[8mhidden&#27;[0m"
+	for _, text := range []string{
+		"```sh\nrun --a && run --b " + hidden + "\n```",
+		"<pre>\n\n```\n" + hidden + "\n```\n</pre>",
+		"    ~~~\n\n" + hidden,
+		"- item\n\n    " + hidden,
+		"[x](a" + hidden + " trailing",
+		"Paragraph\n    " + hidden,
+		"[ok][r]\n\n](x" + hidden + ")\n\n[r]: https://example.invalid",
+		"~~<https://example.invalid/" + hidden + ">~~",
+		"~~[x](https://example.invalid/?a=" + hidden + ")~~",
+		"`<https://example.invalid/" + hidden + ">` then <https://example.invalid/" + hidden + ">",
+		"[x](https://example.invalid/" + hidden + ")",
+		"![x](https://example.invalid/ \"" + hidden + "\")",
+		"|a|\n|-|\n|" + hidden + "|",
+		"# " + hidden,
+	} {
+		for _, keep := range []bool{false, true} {
+			m.ascii = keep
+			painted := strings.Join(noteLines(m, memory.Entry{ID: text, Text: text, RawText: text}, 200), "\n")
+			if strings.Contains(painted, "\x1b[8m") {
+				t.Errorf("%q hides text: %q", text, painted)
+			}
+			if shown := ansi.Strip(painted); !strings.Contains(shown, hidden) {
+				t.Errorf("%q does not show the reference as it is written:\n%s", text, shown)
+			}
+		}
 	}
-	if !strings.Contains(escapeForGlamour("para\n```\nrun && x\n```"), "run && x") {
-		t.Error("paragraph-interrupting fenced code keeps literal ampersands")
-	}
-	if !strings.Contains(escapeForGlamour("\n```\nrun && never closed"), "run && never") {
-		t.Error("unclosed fenced code keeps literal ampersands")
-	}
-	if strings.Contains(escapeForGlamour("<pre>\n\n```\n&#x1b;[8mhidden\n```\n</pre>"), "&#x1b;") {
-		t.Error("entities inside HTML blocks must stay escaped (no fence exemption there)")
-	}
-	if strings.Contains(escapeForGlamour("    ~~~\n\n&#x1b;[8mhidden"), "&#x1b;") {
-		t.Error("indented pseudo-fence text must stay entity-escaped")
-	}
-	if !strings.Contains(out, "indented && code") {
-		t.Error("parser-identified indented code keeps literal ampersands")
-	}
-	if strings.Contains(escapeForGlamour("- item\n\n    &#x1b;[8mhidden"), "&#x1b;") {
-		t.Error("indented list paragraph must stay entity-escaped")
-	}
-	if !strings.Contains(out, "?a=1&b=2") {
-		t.Error("parser-validated link destinations keep literal ampersands")
-	}
-	if strings.Contains(escapeForGlamour("[x](a&#x1b;[8mhidden trailing"), "&#x1b;") {
-		t.Error("incomplete link text must stay entity-escaped")
-	}
-	continuation := escapeForGlamour("Paragraph\n    &#x1b;[8mhidden&#x1b;[0m")
-	if strings.Contains(continuation, "&#x1b;") {
-		t.Error("indented paragraph continuation is prose and must stay escaped")
-	}
-	if strings.Contains(escapeForGlamour("[ok][r]\n\n](x&#27;[8mhidden&#27;[0m)\n\n[r]: https://example.invalid"), "&#27;") {
-		t.Error("reference-style links must not exempt later text")
-	}
-	if strings.Contains(escapeForGlamour("~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~"), "&#27;") {
-		t.Error("autolinks inside strikethrough must stay escaped (renderer flattens and unescapes)")
-	}
-	if strings.Contains(escapeForGlamour("~~[x](https://example.invalid/?a=&#27;)~~"), "&#27;") {
-		t.Error("link destinations inside strikethrough must stay escaped")
-	}
-	// Entity-bearing destinations are safe either way: neither
-	// goldmark nor glamour decodes Destination bytes, so they can
-	// never become control characters in the href.
-	if out := escapeForGlamour("~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~<https://example.invalid/&#27;[8mhidden&#27;[0m>"); strings.Count(out, "&#27;") != 2 {
-		t.Errorf("only the real autolink's entities may stay literal: %q", out)
-	}
-	if out := escapeForGlamour("~~<https://example.invalid/&#27;[8mhidden>~~ then <https://example.invalid/?a=1&b=2>"); strings.Contains(out, "&#27;") || !strings.Contains(out, "a=1&b=2") {
-		t.Errorf("strikethrough autolink must consume its occurrence without exempting it: %q", out)
-	}
-	if out := escapeForGlamour("https://example.invalid/&#27;[8mhidden&#27;[0m\n\n~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~"); strings.Count(out, "&#27;") != 2 {
-		t.Errorf("bare autolink must bind to its own (earliest) occurrence, not the strikethrough copy: %q", out)
-	}
-	if out := escapeForGlamour("<div>\nhttps://example.invalid/&#27;[8mhidden\n</div>\n\n<https://example.invalid/?a=1&b=2>"); strings.Contains(out, "&#27;") || !strings.Contains(out, "a=1&b=2") {
-		t.Errorf("HTML block content must not be mistaken for the later autolink: %q", out)
-	}
-	if out := escapeForGlamour("[docs][r]\n\n[r]: https://example.invalid/?a=1&b=2"); !strings.Contains(out, "?a=1&b=2") {
-		t.Errorf("reference-definition destinations keep literal ampersands: %q", out)
-	}
-	dup := escapeForGlamour("`<https://example.invalid/&#27;[8mhidden>` then <https://example.invalid/&#27;[8mhidden>")
-	if strings.Count(dup, "&#27;") != 1 {
-		t.Errorf("code-span copy must stay escaped while the real autolink is exempt: %q", dup)
-	}
-	inCode := escapeForGlamour("`[x](&#x1b;[8mhidden&#x1b;[0m)` inline code")
-	if strings.Contains(inCode, "&#x1b;") {
-		t.Error("entities inside inline code spans must stay escaped")
-	}
-	malformed := escapeForGlamour("]( &#x1b;[8mhidden&#x1b;[0m and ](no-close &#x1b;")
-	if strings.Contains(malformed, "&#x1b;") {
-		t.Error("malformed link text must stay entity-escaped")
-	}
-	if !strings.Contains(out, "a &amp;&amp; b") || !strings.Contains(out, "fish &amp; chips") {
-		t.Error("prose ampersands must be escaped for glamour")
-	}
-	// Plain (no-color) rendering shows the original text.
-	m, loader := memTestModel(t)
-	m.noColor = true
-	m.mem = &memoriesState{}
-	loader.cat = &memory.Catalog{Entries: []memory.Entry{{
-		ID: "e-amp", DocumentID: "d-amp", Path: "/fake/amp.md",
-		Provider: model.ProviderClaudeCode, Category: memory.CategoryNote,
-		Title: "Amp note", StartLine: 1, EndLine: 1,
-		Text: "a && b", RawText: "a && b", ModTime: time.Now(), ProjectEvidence: "unknown",
-	}}}
-	lines := m.memRenderedLines(loader.cat.Entries[0], 80)
-	if joined := strings.Join(lines, "\n"); !strings.Contains(joined, "a && b") || strings.Contains(joined, "&amp;") {
-		t.Errorf("plain rendering must show literal ampersands: %q", joined)
-	}
-	// The final rendered hyperlink carries the literal query.
-	m.noColor = false
-	if rendered := strings.Join(renderMemoryForTest(m, memory.Entry{
-		ID: "e-link", Text: "[docs](https://example.invalid/?a=1&b=2)", RawText: "[docs](https://example.invalid/?a=1&b=2)",
-	}, 120), "\n"); !strings.Contains(rendered, "a=1&b=2") || strings.Contains(rendered, "a=1&amp;b=2") {
-		t.Errorf("final rendered hyperlink must carry the literal query: %q", rendered)
-	}
-	if rendered := strings.Join(renderMemoryForTest(m, memory.Entry{
-		ID: "e-auto", Text: "See <https://example.invalid/?a=1&b=2> now", RawText: "See <https://example.invalid/?a=1&b=2> now",
-	}, 120), "\n"); !strings.Contains(rendered, "a=1&b=2") || strings.Contains(rendered, "a=1&amp;b=2") {
-		t.Errorf("final rendered autolink must carry the literal query: %q", rendered)
-	}
-	if rendered := strings.Join(renderMemoryForTest(m, memory.Entry{
-		ID: "e-strike", Text: "~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~", RawText: "~~<https://example.invalid/&#27;[8mhidden&#27;[0m>~~",
-	}, 120), "\n"); strings.Contains(rendered, "\x1b[8m") {
-		t.Errorf("rendered strikethrough must not contain injected conceal sequence: %q", rendered)
+	m.ascii = false
+	text := "a && b, fish & chips &amp; `x &amp; y`"
+	if got := ansi.Strip(strings.Join(noteLines(m, memory.Entry{ID: "amp", Text: text}, 80), "\n")); got != "a && b, fish & chips & x &amp; y" {
+		t.Errorf("ampersands: %q", got)
 	}
 }
 

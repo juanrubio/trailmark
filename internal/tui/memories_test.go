@@ -139,10 +139,6 @@ func selectMemoryForTest(t *testing.T, m *appModel, id string) {
 		if e.ID == id {
 			m.mem.sel = i
 			m.mem.syncSelection()
-			// Render the new selection; key presses in a test drop
-			// their commands, so forget any that never ran.
-			m.mem.renderPending = false
-			runMemoryCmds(m, m.memRenderCmd())
 			return
 		}
 	}

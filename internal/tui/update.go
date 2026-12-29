@@ -17,8 +17,7 @@ import (
 // Update handles window, key, and background-scan messages. Any of
 // them can change what the Memories detail pane shows, so each is
 // followed by resetting the state of a replaced selection and by a
-// check for Markdown still to be rendered and matches still to be
-// marked.
+// check for matches still to be marked.
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg:
@@ -31,9 +30,6 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.returnToOverview()
 	if m.memoriesOpen() {
 		m.mem.syncSelection()
-	}
-	if render := m.memRenderCmd(); render != nil {
-		cmd = tea.Batch(cmd, render)
 	}
 	// Whatever changed the loaded transcript, mark its matches.
 	if mark := m.markCmd(); mark != nil {
@@ -118,9 +114,6 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.resolvePathsCmd(m.sessions)
-	case memoryRenderedMsg:
-		m.onMemoryRendered(msg)
-		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	case tea.PasteMsg:
