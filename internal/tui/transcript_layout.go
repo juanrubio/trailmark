@@ -29,16 +29,25 @@ type transcriptEntry struct {
 type transcriptBlock struct {
 	entry transcriptEntry
 	head  string           // the first line, without its selection marker
+	note  string           // the second line, if the text is not formatted
 	body  *markdown.Layout // nil for a collapsed one
 	marks []markdown.Range // the matches, as positions in its text
 }
 
-// rows counts the heading, the text, a blank line, and a rule.
+// top counts the rows above the text.
+func (b *transcriptBlock) top() int {
+	if b.note != "" {
+		return 2
+	}
+	return 1
+}
+
+// rows counts those, the text, a blank line, and a rule.
 func (b *transcriptBlock) rows() int {
 	if b.body == nil {
 		return 1
 	}
-	return len(b.body.Lines) + 3
+	return b.top() + len(b.body.Lines) + 2
 }
 
 // matchRow is the row on which the nth match starts.
@@ -47,7 +56,7 @@ func (b *transcriptBlock) matchRow(nth int) int {
 		return 0
 	}
 	if rows := b.body.Rows(b.marks[nth]); len(rows) > 0 {
-		return rows[0] + 1
+		return rows[0] + b.top()
 	}
 	return 0
 }
@@ -96,9 +105,11 @@ func (l transcriptLayout) line(b *transcriptBlock, selected bool, row int) strin
 		return l.m.styles().accent.Render(l.m.selectionMarker()) + b.head
 	case row == 0:
 		return "  " + b.head
-	case row <= len(b.body.Lines):
-		return "  " + l.m.paintLine(b.body.Row(row-1).Mark(b.marks))
-	case row == len(b.body.Lines)+1:
+	case row < b.top():
+		return "  " + b.note
+	case row < b.top()+len(b.body.Lines):
+		return "  " + l.m.paintLine(b.body.Row(row-b.top()).Mark(b.marks))
+	case row == b.top()+len(b.body.Lines):
 		return ""
 	}
 	return l.m.rule(l.w)
@@ -182,10 +193,13 @@ func (m *appModel) layoutMessage(b *transcriptBlock, st themeStyles, msg index.T
 		b.body = m.formatMessage(text, w-2, msg.Role != "assistant")
 		if note = notFormatted(b.body); !b.body.Shows(b.marks) {
 			b.body = markdown.Source(text, w-2)
-			note = " · Not formatted: a match is in its marks"
+			note = "Not formatted: a match is in the marks"
 		}
 	}
-	b.head = st.accent.Render(roleLabel(msg)) + st.muted.Render(entry.when+note)
+	b.head = st.accent.Render(roleLabel(msg)) + st.muted.Render(entry.when)
+	if note != "" {
+		b.note = st.muted.Render(truncate(note, w-2))
+	}
 }
 
 // matchRanges are the matches of a marked message as positions in its
@@ -226,8 +240,8 @@ func (m *appModel) keepTranscriptTop(t *transcriptState, change func()) {
 	old, block, row := before.blocks[i], after.blocks[i], top-before.start[i]
 	switch {
 	case row == 0 || old.body == nil || block.body == nil:
-	case row <= len(old.body.Lines):
-		row = block.body.RowAt(old.body.OffsetAt(row-1)) + 1
+	case row < old.top()+len(old.body.Lines):
+		row = block.body.RowAt(old.body.OffsetAt(row-old.top())) + block.top()
 	default: // below the text
 		row = block.rows() - (old.rows() - row)
 	}

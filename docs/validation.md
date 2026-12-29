@@ -382,13 +382,17 @@ same check:
 go test ./internal/markdown -run XXX -fuzz FuzzNothingIsLost -fuzztime 60s
 ```
 
-It was also run over 1,473 public Markdown files (the documentation of
-Go modules): all were formatted and none lost text. The renderer's code
+It was also run over 1,731 public Markdown files (the documentation of
+Go modules): none lost text, and all were formatted but one, which is
+larger than 256 KiB. The renderer's code
 was then broken in small ways, one at a time, to find what the tests did
 not notice, and tests were added for that.
 
-Texts that make the parser slow, such as 32 KB of `[a](`, must be shown
-as their source in under 0.1 s. In the TUI, no line may be wider than
+About 50 kinds of text that make a parser slow, such as `[a](` or
+emphasis nested thousands deep, are timed at 16, 64 and 255 KB, with and
+without marks: each took under 0.1 s, formatted or as its source.
+Ordinary texts of 100 KB, such as logs, lists and tables, must be
+formatted. In the TUI, no line may be wider than
 its pane from 24 to 240 columns, in every theme, light and dark, without
 color and in ASCII.
 

@@ -82,11 +82,16 @@ func (m *appModel) formatMessage(text string, w int, typed bool) *markdown.Layou
 	return markdown.Format(text, markdown.Options{Width: w, Prose: proseWidth, Keep: typed || m.keepMarks()})
 }
 
-// notFormatted is a note for the heading of a text that is shown as its
-// source, or "".
+// notFormatted says that a text is shown as its source, and why, or is
+// "". It is short enough for a line of its own on a narrow screen.
 func notFormatted(l *markdown.Layout) string {
-	if why := whySource(l); why != "" {
-		return " · Not formatted: " + why
+	switch l.Reason {
+	case markdown.TooLarge:
+		return "Not formatted: too large"
+	case markdown.TooSlow:
+		return "Not formatted: too slow"
+	case markdown.Incomplete:
+		return "Not formatted: would hide text"
 	}
 	return ""
 }
@@ -97,18 +102,4 @@ func switchLabel(source bool) string {
 		return "Formatted"
 	}
 	return "Source"
-}
-
-// whySource says why a text is shown as its source although it should be
-// formatted, or "".
-func whySource(l *markdown.Layout) string {
-	switch l.Reason {
-	case markdown.TooLarge:
-		return "it is larger than 256 KiB"
-	case markdown.TooSlow:
-		return "that would take too long"
-	case markdown.Incomplete:
-		return "that would hide some of it"
-	}
-	return ""
 }

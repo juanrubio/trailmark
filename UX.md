@@ -295,8 +295,9 @@ Agents write Markdown. The overview, the transcript and Memories show it formatt
 - Prose wraps at 100 columns, or at the width if that is less. Code blocks and tables may use the full width. A table whose columns would get too narrow is shown as written. Long code lines continue on the next row.
 - A single line break is kept in session messages, where people type them with meaning. In Memories the lines of one paragraph are joined.
 - Code blocks that name a language have syntax colors from the theme: keywords in the accent, strings in the path color, comments muted. The warning color is not used.
-- In the transcript, the visible characters of a match are highlighted and hidden marks in it are skipped. A message whose match contains a letter or digit that the formatted text does not show, or nothing visible at all (a search for `**`), is shown as its source until the search ends. Overview find looks for the text as displayed; in the source view it finds the marks too.
-- A text over 256 KiB, or one that would take too long to format, is shown as its source, and its heading says so.
+- In the transcript, the visible characters of a match are highlighted and hidden marks in it are skipped. A message whose match contains a letter or digit that the formatted text does not show, or nothing visible at all (a search for `**`), is shown as its source until the search ends. Overview find looks for the text as displayed; in the source view it finds the marks too. A highlight always covers whole characters, accents and joined emoji included.
+- The items of a numbered list keep the numbers they were given. Only a list that repeats one number (`1.` `1.` `1.`) is counted.
+- A text over 256 KiB, or one that would take too long to format, is shown as its source. The line under its heading says so and why, short enough for the narrowest layout.
 - Copying always copies the source.
 
 ### tmux sessions

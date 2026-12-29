@@ -6,7 +6,10 @@
 // the text as given.
 package markdown
 
-import "sort"
+import (
+	"sort"
+	"unicode/utf8"
+)
 
 // maxSize is the largest text that is formatted.
 const maxSize = 256 << 10
@@ -212,6 +215,25 @@ func (l Line) Mark(matches []Range) Line {
 	return l.restyle(matches, func(int) Style { return Match })
 }
 
+// Whole widens a part of s to whole characters, which can be more than
+// one code point: a letter and its accent are not drawn apart.
+func Whole(s string, from, to int) (int, int) {
+	ascii := func(at int) bool { return at >= len(s) || s[at] < utf8.RuneSelf }
+	if ascii(from) && ascii(to) {
+		return from, to // what combines is not ASCII
+	}
+	for at := 0; at < to; {
+		size, _ := next(s[at:])
+		if at <= from && from < at+size {
+			from = at
+		}
+		if at += size; at >= to {
+			return from, at
+		}
+	}
+	return from, to
+}
+
 // restyle cuts the spans of a line at the borders of ranges and adds a
 // style inside each. A replaced text counts as a whole.
 func (l Line) restyle(ranges []Range, style func(i int) Style) Line {
@@ -234,14 +256,17 @@ func (l Line) restyle(ranges []Range, style func(i int) Style) Line {
 		}
 		for ; i < len(ranges) && ranges[i].Start < s.End; i++ {
 			from, to := max(s.Start, ranges[i].Start), min(s.End, ranges[i].End)
+			if from >= to {
+				continue // inside a character that is marked already
+			}
+			from, to = Whole(s.Text, from-s.Start, to-s.Start)
+			from, to = from+s.Start, to+s.Start
 			if from > s.Start {
 				out.Spans = append(out.Spans, s.cut(s.Start, from))
 			}
-			if from < to {
-				piece := s.cut(from, to)
-				piece.Style |= style(i)
-				out.Spans = append(out.Spans, piece)
-			}
+			piece := s.cut(from, to)
+			piece.Style |= style(i)
+			out.Spans = append(out.Spans, piece)
 			s = s.cut(to, s.End)
 		}
 		if s.Text != "" {

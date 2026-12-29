@@ -500,8 +500,8 @@ func (m *appModel) memModeLabel(e memory.Entry, w int) string {
 		return "Raw source · v shows it formatted"
 	}
 	if strings.TrimSpace(e.Text) != "" {
-		if why := whySource(m.memBody(e, w)); why != "" {
-			return "Not formatted: " + why + " · v shows line numbers"
+		if note := notFormatted(m.memBody(e, w)); note != "" {
+			return note + " · v shows line numbers"
 		}
 	}
 	return "Formatted · v shows the source"

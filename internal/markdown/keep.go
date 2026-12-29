@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"slices"
 	"sort"
 	"strings"
 
@@ -88,9 +87,19 @@ func (k *keeper) end(line int) int {
 	return len(k.src)
 }
 
+// mark gives a part of the source a style. What stands before the text
+// of a later line, such as a quote mark, is left out.
 func (k *keeper) mark(from, to int, style Style) {
-	if from >= 0 && from < to {
-		k.runs = append(k.runs, run{Range{from, to}, style, k.url})
+	if from < 0 {
+		return
+	}
+	for l := k.lineOf(from); from < to; {
+		end, next := to, to
+		if l++; l < len(k.starts) && k.starts[l] < to {
+			end, next = k.starts[l], max(k.starts[l], k.info[l].from)
+		}
+		k.runs = append(k.runs, run{Range{from, end}, style, k.url})
+		from = next
 	}
 }
 
@@ -142,16 +151,12 @@ func (k *keeper) heading(n *ast.Heading) {
 	}
 	if k.src[at] != '#' && last+1 < len(k.info) {
 		last++ // the underline
+		k.info[last].from = k.starts[last] + quotes(k.src[k.starts[last]:k.end(last)])
 	}
-	from := at
 	for l := first; l <= last; l++ {
 		k.info[l].heading = true
-		if l > first {
-			from = k.starts[l] + quotes(k.src[k.starts[l]:k.end(l)])
-		}
-		k.mark(from, k.end(l), style)
 	}
-	k.inline(n, style)
+	k.within(n, at, k.end(last), style)
 }
 
 // quotes is the length of the quote marks and spaces before a line.
@@ -202,7 +207,7 @@ func (k *keeper) table(n *extast.Table) {
 			if c == len(t.widths) {
 				t.widths = append(t.widths, 0)
 			}
-			t.widths[c] = max(t.widths[c], textWidth(k.src[cell.Start:cell.End]))
+			t.widths[c] = max(t.widths[c], width(verbatim(nil, k.src, cell.Start, cell.End, 0)))
 		}
 	}
 	for i, seg := range segs {
@@ -219,18 +224,17 @@ func (k *keeper) table(n *extast.Table) {
 			style = Bold
 		}
 		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			if style != 0 {
-				for _, seg := range segments(cell.Lines()) {
-					k.mark(seg.Start, seg.Stop, style)
-				}
+			if segs := segments(cell.Lines()); len(segs) > 0 {
+				k.within(cell, segs[0].Start, segs[len(segs)-1].Stop, style)
 			}
-			k.inline(cell, style)
 		}
 	}
 }
 
 // inline notes the styles inside a block and returns the part of the
-// source its text takes, marks included, or -1.
+// source its text takes, marks included, or -1. Each character is
+// marked once, by the innermost element it belongs to: elements can be
+// nested thousands deep.
 func (k *keeper) inline(n ast.Node, style Style) (from, to int) {
 	from, to = -1, -1
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
@@ -240,21 +244,39 @@ func (k *keeper) inline(n ast.Node, style Style) (from, to int) {
 		}
 		if from < 0 {
 			from = a
+		} else if style != 0 {
+			k.mark(to, a, style)
 		}
 		to = b
 	}
 	return from, to
 }
 
+// within notes the styles of an element that takes a known part of the
+// source.
+func (k *keeper) within(n ast.Node, from, to int, style Style) {
+	a, b := k.inline(n, style)
+	if a < 0 {
+		a, b = to, to
+	}
+	if style != 0 {
+		k.mark(from, a, style)
+		k.mark(b, to, style)
+	}
+}
+
 func (k *keeper) piece(n ast.Node, style Style) (from, to int) {
+	// around is for elements that are known by the text between their
+	// marks.
 	around := func(marks int, own Style) (int, int) {
-		first := len(k.runs)
 		a, b := k.inline(n, style|own)
 		if a < 0 {
 			return -1, -1
 		}
-		k.fill(first, a-marks, b+marks, style|own)
-		return max(0, a-marks), min(len(k.src), b+marks)
+		from, to := max(0, a-marks), min(len(k.src), b+marks)
+		k.mark(from, a, style|own)
+		k.mark(b, to, style|own)
+		return from, to
 	}
 	switch n := n.(type) {
 	case *ast.Text:
@@ -266,18 +288,17 @@ func (k *keeper) piece(n ast.Node, style Style) (from, to int) {
 		}
 		return around(1, Italic)
 	case *extast.Strikethrough:
-		first := len(k.runs)
 		a, b := k.inline(n, style|Strike)
 		if a < 0 {
 			return -1, -1
 		}
-		for range 2 { // one tilde or two
-			if a > 0 && k.src[a-1] == '~' && b < len(k.src) && k.src[b] == '~' {
-				a, b = a-1, b+1
-			}
+		marks := 0 // one tilde or two
+		for marks < 2 && a > marks && k.src[a-marks-1] == '~' && b+marks < len(k.src) && k.src[b+marks] == '~' {
+			marks++
 		}
-		k.fill(first, a, b, style|Strike)
-		return a, b
+		k.mark(a-marks, a, style|Strike)
+		k.mark(b, b+marks, style|Strike)
+		return a - marks, b + marks
 	case *ast.CodeSpan:
 		at, ok := k.d.ends[n]
 		if !ok {
@@ -294,9 +315,7 @@ func (k *keeper) piece(n ast.Node, style Style) (from, to int) {
 		if link, ok := n.(*ast.Link); ok {
 			k.url = address(link.Destination)
 		}
-		first := len(k.runs)
-		k.inline(n, style|Link)
-		k.fill(first, n.Pos(), at.End, style|Link)
+		k.within(n, n.Pos(), at.End, style|Link)
 		return n.Pos(), at.End
 	case *ast.AutoLink:
 		label := string(n.Label(k.d.src))
@@ -328,17 +347,6 @@ func (k *keeper) piece(n ast.Node, style Style) (from, to int) {
 		return n.Pos(), n.Pos() + 3
 	}
 	return k.inline(n, style)
-}
-
-// fill gives a style to what the runs from first on leave out of a part
-// of the source.
-func (k *keeper) fill(first, from, to int, style Style) {
-	at := from
-	for _, r := range slices.Clone(k.runs[first:]) {
-		k.mark(at, min(r.Start, to), style)
-		at = max(at, r.End)
-	}
-	k.mark(at, to, style)
 }
 
 func (k *keeper) layout() {
@@ -472,7 +480,7 @@ func (k *keeper) draw(info keptLine, spans []Span) {
 	if info.kind != proseLine {
 		w = k.o.Width
 	}
-	if hang > w/2 {
+	if hang+indentation(body) > w/2 {
 		prefix, body, hang = nil, spans, 0
 	}
 	for i, row := range wrap(k.src, body, w-hang) {
@@ -481,6 +489,18 @@ func (k *keeper) draw(info keptLine, spans []Span) {
 		}
 		k.lines = append(k.lines, Line{Spans: append(prefix[:len(prefix):len(prefix)], row...)})
 	}
+}
+
+// indentation is the width of the spaces that spans start with.
+func indentation(spans []Span) int {
+	w := 0
+	for _, s := range spans {
+		text := strings.TrimLeft(s.Text, " ")
+		if w += len(s.Text) - len(text); text != "" {
+			break
+		}
+	}
+	return w
 }
 
 // tableRow pads the cells of a line so that the pipes line up.

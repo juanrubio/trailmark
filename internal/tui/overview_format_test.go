@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -169,10 +170,38 @@ func TestOverviewSaysWhyATextIsNotFormatted(t *testing.T) {
 	slow := "**a** " + strings.Repeat("[a](", 8000)
 	m := overviewOf(t, slow, "", slow)
 	send(m, "g")
-	view := ansi.Strip(m.renderOverview(100, 2000))
-	for _, want := range []string{"Initial request · Not formatted: that would take too long", "Agent reported · Not formatted: that would take too long"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("missing %q", want)
+	for _, w := range []int{38, 100} {
+		view := regexp.MustCompile(` *\n`).ReplaceAllString(ansi.Strip(m.renderOverview(w, 4000)), "\n")
+		for _, want := range []string{"Initial request\nNot formatted: too slow\n**a**", "Agent reported\nNot formatted: too slow\n**a**"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("missing %q at width %d", want, w)
+			}
+		}
+	}
+}
+
+// A character can be more than one code point: an accent that follows its
+// letter, or an emoji made of several.
+func TestFindMarksWholeCharacters(t *testing.T) {
+	family := "\U0001F468\u200d\U0001F469\u200d\U0001F467"
+	for _, c := range []struct{ text, query, want string }{
+		{"a cafe\u0301 here", "cafe", "cafe\u0301"},
+		{"a cafe\u0301 here", "\u0301 h", "e\u0301 h"},
+		{"x " + family + " y", "\U0001F469", family},
+		{"x " + family + " y", family, family},
+		{"plain words", "in w", "in w"},
+	} {
+		m := overviewOf(t, "", "", c.text)
+		m.overviewFind.query = c.query
+		lines := []string{c.text}
+		m.overviewFind.matches = findOverviewMatches(lines, nil, c.query)
+		m.highlightOverviewMatches(lines, 0, 1)
+		codes := newInk(m.styles().match.Underline(true))
+		if _, rest, ok := strings.Cut(lines[0], codes.on); !ok || !strings.HasPrefix(rest, c.want+codes.off) {
+			t.Errorf("%q in %q: %q", c.query, c.text, lines[0])
+		}
+		if got := ansi.Strip(lines[0]); got != c.text {
+			t.Errorf("the text became %q", got)
 		}
 	}
 }

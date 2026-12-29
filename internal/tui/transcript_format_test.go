@@ -130,7 +130,7 @@ func TestTranscriptShowsTheSourceForAMatchInTheMarks(t *testing.T) {
 	for _, query := range []string{"```", "**"} {
 		searchTranscript(m, query)
 		got := transcriptText(m, 60)
-		if !strings.Contains(got, "a **foo** bar") || !strings.Contains(got, "Not formatted: a match is in its marks") || len(highlighted(m, 60)) == 0 {
+		if !strings.Contains(got, "a **foo** bar") || !strings.Contains(got, "\n  Not formatted: a match is in the marks\n") || len(highlighted(m, 60)) == 0 {
 			t.Errorf("%q must be shown and highlighted:\n%s", query, got)
 		}
 	}
@@ -151,9 +151,15 @@ func TestTranscriptMatchesStandOutWithoutColor(t *testing.T) {
 }
 
 func TestTranscriptSaysWhyAMessageIsNotFormatted(t *testing.T) {
-	m := transcriptOf(t, "", "**a** "+strings.Repeat("[a](", 8000))
-	if got := transcriptText(m, 100); !strings.Contains(got, "Assistant · Not formatted: that would take too long") || !strings.Contains(got, "**a**") {
-		t.Errorf("no reason:\n%s", got[:500])
+	m := transcriptOf(t, "", "**a** "+strings.Repeat("[a](", 8000), "", "x")
+	for _, w := range []int{38, 100} {
+		got := transcriptText(m, w)
+		if !strings.Contains(got, "Assistant\n  Not formatted: too slow\n  **a**") {
+			t.Errorf("no reason at width %d:\n%s", w, got[:200])
+		}
+		if l := m.layoutTranscript(m.transcript, w); l.total() != strings.Count(got, "\n")+1 {
+			t.Errorf("%d lines are drawn, %d counted", strings.Count(got, "\n")+1, l.total())
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alecthomas/chroma/v2"
@@ -12,10 +13,48 @@ import (
 const (
 	// maxCode is the largest code block with syntax colors.
 	maxCode = 16 << 10
+	// maxCodeLine is the longest line in such a block. The clock is only
+	// read between two tokens, and one token can take long to find in a
+	// long line.
+	maxCodeLine = 2000
+	// maxBlanks is the most blanks in a row: some lexers take time that
+	// grows with their square.
+	maxBlanks = 500
 	// maxCodeTime bounds one block. What comes after it is plain, which
 	// changes only its colors.
 	maxCodeTime = 30 * time.Millisecond
 )
+
+// languages has the lexers by name, alias and file extension, in lower
+// case. The library finds the first two fast, but goes through all file
+// patterns for a name it does not know, which takes 10 ms.
+var languages = sync.OnceValue(func() map[string]chroma.Lexer {
+	found := map[string]chroma.Lexer{}
+	add := func(name string, l chroma.Lexer) {
+		name = strings.ToLower(name)
+		if old, ok := found[name]; !ok || l.Config().Priority > old.Config().Priority {
+			found[name] = l
+		}
+	}
+	all := lexers.GlobalLexerRegistry.Lexers
+	for _, l := range all {
+		for _, pattern := range l.Config().Filenames {
+			if name := strings.TrimPrefix(pattern, "*."); !strings.ContainsAny(name, "*?[") {
+				add(name, l)
+			}
+		}
+	}
+	// A name goes before an alias, and an alias before an extension.
+	for _, l := range all {
+		for _, alias := range l.Config().Aliases {
+			found[strings.ToLower(alias)] = l
+		}
+	}
+	for _, l := range all {
+		found[strings.ToLower(l.Config().Name)] = l
+	}
+	return found
+})
 
 type codeBlock struct {
 	language string
@@ -24,6 +63,8 @@ type codeBlock struct {
 	styles   []Style
 	done     bool
 }
+
+func lexerFor(name string) chroma.Lexer { return languages()[strings.ToLower(name)] }
 
 // colors are worked out when they are first asked for, which is when
 // the block is on screen.
@@ -36,19 +77,27 @@ func (b *codeBlock) colors(src string) ([]Range, []Style) {
 }
 
 func syntax(src, language string, segs []text.Segment) (ranges []Range, styles []Style) {
-	size := 0
+	size, longest := 0, 0
 	for _, s := range segs {
-		size += s.Len()
+		size, longest = size+s.Len(), max(longest, s.Len())
 	}
-	if language == "" || size > maxCode {
+	if language == "" || size > maxCode || longest > maxCodeLine {
 		return nil, nil
 	}
-	lexer := lexers.Get(language)
+	lexer := lexerFor(language)
 	if lexer == nil {
 		return nil, nil
 	}
 	var program strings.Builder
+	blanks := 0
 	for _, s := range segs {
+		for i := s.Start; i < s.Stop; i++ {
+			if blanks++; src[i] > ' ' {
+				blanks = 0
+			} else if blanks > maxBlanks {
+				return nil, nil
+			}
+		}
 		program.WriteString(src[s.Start:s.Stop])
 	}
 	// A lexer that fails costs only the colors.

@@ -1,12 +1,14 @@
 package markdown
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 const (
@@ -46,9 +48,7 @@ func hide(d *document, o Options) (*Layout, bool) {
 	return l, h.complete()
 }
 
-// marks are the characters that formatting may take off the screen.
-const marks = "#*_~`>-+|[]()!<\\=:"
-
+// complete reports that nothing but marks is missing from the screen.
 func (h *hider) complete() bool {
 	shown := make([]bool, len(h.src))
 	cover := func(from, to int) {
@@ -64,12 +64,65 @@ func (h *hider) complete() bool {
 	for _, r := range h.excused {
 		cover(r.Start, r.End)
 	}
-	for i := range len(h.src) {
-		if !shown[i] && h.src[i] > ' ' && strings.IndexByte(marks, h.src[i]) < 0 {
+	// These say what the rest of the line is made of.
+	dashes, equals := true, true
+	for i := len(h.src) - 1; i >= 0; i-- {
+		c := h.src[i]
+		if c == '\n' {
+			dashes, equals = true, true
+		}
+		if c <= ' ' {
+			continue
+		}
+		if !shown[i] && !isMark(h.src, i, dashes, equals) {
 			return false
 		}
+		dashes = dashes && (c == '-' || c == '|' || c == ':')
+		equals = equals && c == '='
 	}
 	return true
+}
+
+// isMark reports whether the character at i can be one that formatting
+// takes off the screen, judged by what is next to it. The marks of
+// tables, automatic links and numbers are excused where they are drawn.
+func isMark(src string, i int, dashes, equals bool) bool {
+	before, after := byte('\n'), byte('\n')
+	if i > 0 {
+		before = src[i-1]
+	}
+	if i+1 < len(src) {
+		after = src[i+1]
+	}
+	// after a blank, a quote mark or one of these
+	follows := func(these string) bool {
+		return before == '>' || isBlank(before) || strings.IndexByte(these, before) >= 0
+	}
+	switch src[i] {
+	case '*', '_', '~', '`', '[', ']':
+		return true
+	case '#':
+		return follows("#") && (after == '#' || isBlank(after))
+	case '>':
+		return follows("")
+	case '+':
+		return follows("") && isBlank(after)
+	case '-':
+		return follows("-|:") && (dashes || isBlank(after))
+	case ':':
+		return follows("-|:") && dashes
+	case '=':
+		return follows("=") && equals
+	case '!':
+		return after == '['
+	case '(':
+		return after == ')'
+	case ')':
+		return before == '('
+	case '\\':
+		return util.IsPunct(after)
+	}
+	return false
 }
 
 // emit draws a row inside everything that is around it.
@@ -239,18 +292,21 @@ func (h *hider) block(n ast.Node) {
 
 func (h *hider) list(n *ast.List) {
 	cells := 2
+	var numbers []string
 	if n.IsOrdered() {
-		cells = len(strconv.Itoa(n.Start+n.ChildCount()-1)) + 2
+		numbers = h.numbers(n)
+		for _, s := range numbers {
+			cells = max(cells, len(s)+2)
+		}
 	}
-	number := n.Start
 	for item := n.FirstChild(); item != nil; item = item.NextSibling() {
 		if item.PreviousSibling() != nil && h.blankBefore(item) {
 			h.gap()
 		}
 		marker := added("• ", 0)
 		if n.IsOrdered() {
-			marker = h.number(item, number, n.Marker, cells)
-			number++
+			marker = h.number(item, numbers[0]+string(n.Marker), cells)
+			numbers = numbers[1:]
 		}
 		var box ast.Node
 		if first := item.FirstChild(); first != nil && first.FirstChild() != nil && first.FirstChild().Kind() == extast.KindTaskCheckBox {
@@ -284,20 +340,43 @@ func (h *hider) list(n *ast.List) {
 	}
 }
 
+// digits is the end of the number that starts at a position.
+func digits(src string, at int) int {
+	for at < len(src) && src[at] >= '0' && src[at] <= '9' {
+		at++
+	}
+	return at
+}
+
+// numbers are those of an ordered list, as they are written. To give all
+// items the same one is a way to leave the counting to the program.
+func (h *hider) numbers(n *ast.List) []string {
+	var all []string
+	count := true
+	for item := n.FirstChild(); item != nil; item = item.NextSibling() {
+		s := ""
+		if at, ok := h.d.blocks[item]; ok {
+			s = h.src[at:digits(h.src, at)]
+		}
+		all = append(all, s)
+		count = count && s == all[0]
+	}
+	if count && len(all) > 1 || slices.Contains(all, "") {
+		for i := range all {
+			all[i] = strconv.Itoa(n.Start + i)
+		}
+	}
+	return all
+}
+
 // number is the marker of an ordered item. It stands for the one in the
 // source if that has the same number.
-func (h *hider) number(item ast.Node, n int, after byte, cells int) Span {
-	s := strconv.Itoa(n) + string(after)
-	at, ok := h.d.blocks[item]
-	if ok {
-		end := at
-		for end < len(h.src) && h.src[end] >= '0' && h.src[end] <= '9' {
-			end++
-		}
+func (h *hider) number(item ast.Node, s string, cells int) Span {
+	if at, ok := h.d.blocks[item]; ok {
 		if strings.HasPrefix(h.src[at:], s) {
 			return Span{Text: strings.Repeat(" ", max(0, cells-1-len(s))) + s + " ", Start: at, End: at + len(s), Atom: true}
 		}
-		h.excused = append(h.excused, Range{at, end + 1})
+		h.excused = append(h.excused, Range{at, digits(h.src, at) + 1})
 	}
 	return added(strings.Repeat(" ", max(0, cells-1-len(s)))+s+" ", 0)
 }

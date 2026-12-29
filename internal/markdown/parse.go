@@ -18,10 +18,18 @@ import (
 // the work about to be done, and stops when there is too much of it.
 // Counting gives the same result on every machine.
 const (
-	maxWork       = 6_000_000
+	// maxWork is about 60 ms: one unit is roughly 6 ns.
+	maxWork = 10_000_000
+	// Asking a parser is cheap; what it makes costs more.
+	askBlock, makeBlock   = 40, 300
+	askInline, makeInline = 25, 150
+	lineWork              = 80
+
 	maxTableCells = 20_000
-	// maxDepth bounds how deep blocks may nest.
+	// maxDepth bounds how deep blocks may nest, and maxOpen how many
+	// brackets or emphasis marks may wait for their partner.
 	maxDepth = 200
+	maxOpen  = 1000
 )
 
 type tooSlow struct{}
@@ -35,8 +43,7 @@ type document struct {
 	ends   map[ast.Node]Range          // of links and images: from their "]" to their end
 	tables map[ast.Node][]text.Segment // the lines of a table
 	work   int                         // counted so far
-	inline int                         // brackets and emphasis marks in this block
-	parent ast.Node                    // the block those are in
+	inline inlineState
 }
 
 var (
@@ -97,11 +104,12 @@ type blockGuard struct{ parser.BlockParser }
 
 func (g blockGuard) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
 	d := pc.Get(documentKey).(*document)
-	d.charge(100)
+	d.charge(askBlock)
 	_, line := reader.PeekLine()
 	at := line.Start + max(0, pc.BlockOffset()-line.Padding)
 	node, state := g.BlockParser.Open(parent, reader, pc)
 	if node != nil {
+		d.charge(makeBlock)
 		d.blocks[node] = at
 		depth := 0
 		for p := parent; p != nil; p = p.Parent() {
@@ -114,56 +122,163 @@ func (g blockGuard) Open(parent ast.Node, reader text.Reader, pc parser.Context)
 }
 
 func (g blockGuard) Continue(node ast.Node, reader text.Reader, pc parser.Context) parser.State {
-	pc.Get(documentKey).(*document).charge(100)
+	pc.Get(documentKey).(*document).charge(askBlock)
 	return g.BlockParser.Continue(node, reader, pc)
 }
 
-// inlineGuard counts what an inline parser does and notes where links
+// inlineGuard counts what an inline parser did and notes where links
 // end.
 type inlineGuard struct{ parser.InlineParser }
 
 func (g inlineGuard) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
 	d := pc.Get(documentKey).(*document)
-	if d.parent != parent {
-		d.parent, d.inline = parent, 0
-	}
 	line, at := block.PeekLine()
-	d.charge(100 + d.scanned(line, at.Start, parent.Lines())/8)
 	node := g.InlineParser.Parse(parent, block, pc)
+	_, end := block.Position()
+	d.charge(askInline)
+	d.count(parent, node, line, at.Start, end.Start)
 	switch node.(type) {
 	case *ast.Link, *ast.Image:
-		_, end := block.Position()
 		d.ends[node] = Range{at.Start, d.backTo(end.Start, at.Start, ")]")}
 	case *ast.CodeSpan:
-		_, end := block.Position()
 		d.ends[node] = Range{at.Start, d.backTo(end.Start, at.Start, "`")}
 	}
 	return node
 }
 
-// scanned is about how many characters an inline parser may look at from
-// here.
-func (d *document) scanned(line []byte, at int, block *text.Segments) int {
+// inlineState follows what the inline parsers have to go through again:
+// brackets and emphasis marks that have no partner yet.
+type inlineState struct {
+	parent   ast.Node // the block they are in
+	nodes    int      // found in it
+	brackets []bracket
+	marks    []emphasisMark
+}
+
+type bracket struct{ at, nodes, marks int }
+
+type emphasisMark struct {
+	char           byte
+	full, left     int // characters in all, and without a partner
+	opens, matches bool
+}
+
+// count charges for one call of an inline parser that started at a
+// position and read up to end.
+func (d *document) count(parent, node ast.Node, line []byte, at, end int) {
+	s := &d.inline
+	if s.parent != parent {
+		*s = inlineState{parent: parent, brackets: s.brackets[:0], marks: s.marks[:0]}
+	}
 	rest := 0
-	if n := block.Len(); n > 0 {
-		rest = block.At(n-1).Stop - at
+	if lines := parent.Lines(); lines.Len() > 0 {
+		rest = lines.At(lines.Len()-1).Stop - at
 	}
-	switch line[0] {
-	case '[', '!', '*', '_', '~':
-		// Each of these may be compared with all the earlier ones.
-		d.inline++
-		return 16 * d.inline
+	if node != nil {
+		s.nodes++
+		d.charge(makeInline)
+	}
+	switch c := line[0]; c {
+	case '*', '_', '~':
+		if mark, ok := node.(*parser.Delimiter); ok {
+			d.pair(mark)
+		}
+	case '[', '!':
+		if node != nil {
+			if s.brackets = append(s.brackets, bracket{at, s.nodes, len(s.marks)}); len(s.brackets) > maxOpen {
+				panic(tooSlow{})
+			}
+		}
 	case ']':
-		d.inline++
-		return 16*d.inline + 2*rest
-	case '`', '<':
-		return rest
+		last := len(s.brackets) - 1
+		if last < 0 {
+			return
+		}
+		open := s.brackets[last]
+		s.brackets = s.brackets[:last]
+		// It looks for a link inside, and for the name in the brackets.
+		d.charge(s.nodes - open.nodes + min(1000, at-open.at))
+		switch {
+		case node != nil:
+			s.marks = s.marks[:min(open.marks, len(s.marks))]
+			d.charge((end - at) / 4)
+		case len(line) > 1 && line[1] == '(':
+			d.charge(rest / 2)
+		case len(line) > 1 && line[1] == '[':
+			if next := bytes.IndexAny(line[2:], "[]"); next >= 0 {
+				rest = next
+			}
+			d.charge(rest / 2)
+		}
+	case '`':
+		if node != nil {
+			rest = end - at
+		}
+		d.charge(rest / 32)
+	case '<':
+		if next := bytes.IndexAny(line[1:], "<>"); next >= 0 {
+			rest = next
+		}
+		d.charge(500 + 4*rest)
+	default: // it can only be the start of an address
+		if node != nil {
+			d.charge(16 * (end - at))
+			return
+		}
+		if next := bytes.IndexByte(line[1:], ' '); next >= 0 {
+			rest = next
+		}
+		d.charge(min(rest, len(line)) / 8)
 	}
-	// What is left can only be the start of an address.
-	if end := bytes.IndexByte(line[1:], ' '); end >= 0 {
-		return end
+}
+
+// pair finds the partner of an emphasis mark the way the parser does it
+// at the end of the block, and charges for the marks it passes.
+func (d *document) pair(n *parser.Delimiter) {
+	s := &d.inline
+	bottom := 0
+	if last := len(s.brackets) - 1; last >= 0 {
+		// If the brackets become a link, it cannot pass them.
+		bottom = min(s.brackets[last].marks, len(s.marks))
 	}
-	return len(line)
+	mark := emphasisMark{char: n.Char, full: n.OriginalLength, left: n.OriginalLength, opens: n.CanOpen, matches: n.CanClose}
+	keep := mark.opens
+	for mark.matches && mark.left > 0 {
+		i, use := len(s.marks)-1, 0
+		for ; i >= bottom; i-- {
+			if open := s.marks[i]; open.opens && open.char == mark.char {
+				keep = true
+				if use = open.pairs(mark); use > 0 {
+					break
+				}
+			}
+		}
+		d.charge(len(s.marks) - i)
+		if use == 0 {
+			break
+		}
+		s.marks = s.marks[:i+1]
+		if s.marks[i].left -= use; s.marks[i].left == 0 {
+			s.marks = s.marks[:i]
+		}
+		mark.left -= use
+	}
+	if keep && mark.left > 0 {
+		if s.marks = append(s.marks, mark); len(s.marks) > maxOpen {
+			panic(tooSlow{})
+		}
+	}
+}
+
+// pairs is how many characters of two marks belong together.
+func (m emphasisMark) pairs(with emphasisMark) int {
+	switch {
+	case (m.matches || with.opens) && (m.full+with.full)%3 == 0 && with.full%3 != 0:
+		return 0
+	case m.left >= 2 && with.left >= 2:
+		return 2
+	}
+	return 1
 }
 
 // CloseBlock passes on what some inline parsers ask for.
@@ -195,7 +310,7 @@ func (g paragraphGuard) Transform(node *ast.Paragraph, reader text.Reader, pc pa
 	lines := append([]text.Segment(nil), node.Lines().Sliced(0, node.Lines().Len())...)
 	parent, before := node.Parent(), node.PreviousSibling()
 	for i, line := range lines {
-		d.charge(100 + line.Len()/4)
+		d.charge(lineWork + line.Len()/4)
 		if start := line.TrimLeftSpace(d.src).Start; start < len(d.src) && d.src[start] == '[' {
 			d.charge(len(lines) / 4) // taking a definition out moves the rest
 		}
@@ -216,6 +331,7 @@ func (g paragraphGuard) Transform(node *ast.Paragraph, reader text.Reader, pc pa
 			for i, line := range lines {
 				if line.Start == next.Pos() {
 					d.tables[next] = lines[i:]
+					d.charge(makeInline * len(lines[i:]) * len(next.(*extast.Table).Alignments))
 				}
 			}
 		}
@@ -229,7 +345,7 @@ func (g paragraphGuard) Transform(node *ast.Paragraph, reader text.Reader, pc pa
 // for any other line.
 func delimiters(line []byte) int {
 	columns, dashes := 1, 0
-	for _, c := range line {
+	for _, c := range bytes.Trim(bytes.TrimSpace(line), "|") {
 		switch c {
 		case '|':
 			columns++

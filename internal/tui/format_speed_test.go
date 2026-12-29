@@ -61,7 +61,7 @@ func BenchmarkOverviewSelection(b *testing.B) {
 func TestFormattedTextFitsEveryWidthThemeAndMode(t *testing.T) {
 	m, _ := memTestModel(t)
 	openMemoriesForTest(t, m)
-	text := markdownText(2000) + "\n" + awkwardText + "\n\n|" + strings.Repeat("column|", 12) + "\n|" + strings.Repeat("-|", 12) + "\n"
+	text := markdownText(2000) + "\n" + awkwardText + "\n\n|" + strings.Repeat("column|", 12) + "\n|" + strings.Repeat("-|", 12) + "\n|a\tb|\tc|\n"
 	note := memory.Entry{ID: "wide", Text: text, RawText: text}
 	tr := &transcriptState{row: m.sessions[0], total: 2, expanded: map[int]bool{}, msgs: []index.TranscriptMessage{
 		{Seq: 1, Kind: "message", Role: "user", Text: text}, {Seq: 2, Kind: "message", Role: "assistant", Text: text}}}
