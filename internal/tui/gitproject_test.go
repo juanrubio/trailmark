@@ -110,52 +110,6 @@ func choose(t *testing.T, m *appModel, label string, sub bool) {
 	t.Fatalf("no row %q (sub=%v) in %v", label, sub, optionLabels(m))
 }
 
-func TestResolvePathIdentifiesRepositories(t *testing.T) {
-	f := newRepoFixture(t)
-	common := filepath.Join(f.app, ".git")
-	for _, dir := range []string{f.app, f.sub, f.wt, f.wtSub} {
-		if got := resolvePath(dir, ""); got.repo != common || got.main != f.app {
-			t.Errorf("%s: repo=%q main=%q", dir, got.repo, got.main)
-		}
-	}
-	if got := resolvePath(f.module, ""); got.repo == common || got.repo == "" || got.top != f.module {
-		t.Errorf("submodule must be its own project: %+v", got)
-	}
-	if got := resolvePath(f.clone, ""); got.repo == common || got.repo == "" {
-		t.Errorf("independent clone merged: %+v", got)
-	}
-	if got := resolvePath(f.gone, ""); !got.missing || got.repo != "" {
-		t.Errorf("deleted path inherited its parent's repository: %+v", got)
-	}
-	if got := resolvePath(f.plain, ""); got.missing || got.repo != "" {
-		t.Errorf("plain directory: %+v", got)
-	}
-}
-
-func TestResolvePathBareRepositoryWorktrees(t *testing.T) {
-	base := config.Canonical(t.TempDir())
-	for _, bare := range []string{filepath.Join(base, "tool.git"), filepath.Join(base, "proj", ".bare")} {
-		makeGitDir(t, bare)
-		one, two := filepath.Join(filepath.Dir(bare), "one-"+filepath.Base(bare)), filepath.Join(filepath.Dir(bare), "two-"+filepath.Base(bare))
-		makeWorktree(t, bare, one)
-		makeWorktree(t, bare, two)
-		for _, dir := range []string{one, two, bare} {
-			if got := resolvePath(dir, ""); got.repo != bare {
-				t.Errorf("%s: repo=%q want %q", dir, got.repo, bare)
-			}
-		}
-	}
-	// Inside the hidden bare directory the main root is still its container.
-	if got := resolvePath(filepath.Join(base, "proj", ".bare"), ""); got.main != filepath.Join(base, "proj") {
-		t.Errorf("main root of .bare: %+v", got)
-	}
-	writeFile(t, filepath.Join(base, "proj", ".git"), "gitdir: ./.bare\n")
-	got := resolvePath(filepath.Join(base, "proj"), "")
-	if got.repo != filepath.Join(base, "proj", ".bare") || got.main != filepath.Join(base, "proj") {
-		t.Errorf("container of a .bare repository: %+v", got)
-	}
-}
-
 func TestRepositoryRowGroupsDirectoriesAndWorktrees(t *testing.T) {
 	f := newRepoFixture(t)
 	m := launchedAt(f.plain, "/fictional", sessionsAt(f.app, f.sub, f.wtSub, f.module, f.clone, f.gone, f.base))

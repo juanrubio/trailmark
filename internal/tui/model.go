@@ -18,6 +18,7 @@ import (
 	"github.com/juanrubio/trailmark/internal/markdown"
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
+	"github.com/juanrubio/trailmark/internal/project"
 	"github.com/juanrubio/trailmark/internal/scan"
 )
 
@@ -147,9 +148,9 @@ type appModel struct {
 	filterPathPrev         string // the session selected before the filter
 	projectRoot            string
 	projectRootSet         bool
-	launch                 pathInfo // the launch directory's repository
-	realHome               string   // home with symlinks resolved
-	paths                  map[string]pathInfo
+	launch                 project.Info // the launch directory's repository
+	realHome               string       // home with symlinks resolved
+	paths                  map[string]project.Info
 	repos                  map[string]string // common directory -> main root
 	pathsGen, pathsApplied int
 	interacted             bool   // input arrived while sessions were listed
@@ -213,7 +214,7 @@ func newModel(ctx context.Context, deps dataDeps, scanCmd tea.Cmd, launchDir, ho
 		sessions:   sessions,
 		windowDays: 7,
 		expanded:   map[string]bool{},
-		paths:      map[string]pathInfo{},
+		paths:      map[string]project.Info{},
 	}
 	if home != "" {
 		m.realHome = config.Canonical(home)
@@ -259,18 +260,7 @@ func (m *appModel) Init() tea.Cmd {
 }
 
 // providerLabel renders the supporting provider name.
-func providerLabel(p model.Provider) string {
-	switch p {
-	case model.ProviderCodex:
-		return "Codex"
-	case model.ProviderClaudeCode:
-		return "Claude Code"
-	case model.ProviderAgy:
-		return "Antigravity"
-	default:
-		return oneLine(string(p))
-	}
-}
+func providerLabel(p model.Provider) string { return oneLine(p.Label()) }
 
 func (m *appModel) windowLabel() string {
 	switch m.windowDays {

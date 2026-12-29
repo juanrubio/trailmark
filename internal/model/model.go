@@ -13,6 +13,20 @@ const (
 	ProviderAgy        Provider = "agy"
 )
 
+// Label is the name of the provider's harness for people.
+func (p Provider) Label() string {
+	switch p {
+	case ProviderCodex:
+		return "Codex"
+	case ProviderClaudeCode:
+		return "Claude Code"
+	case ProviderAgy:
+		return "Antigravity"
+	default:
+		return string(p)
+	}
+}
+
 // PurposeOrigin records where a session's purpose label came from.
 type PurposeOrigin string
 

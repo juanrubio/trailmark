@@ -1,15 +1,12 @@
 package tui
 
 import (
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/index"
+	"github.com/juanrubio/trailmark/internal/project"
 )
 
 // Project scopes other than "", "current", and an exact directory. A path
@@ -19,118 +16,9 @@ const (
 	dirScope  = "\x00dir:"  // one directory below a repository, and inside it
 )
 
-// pathInfo is what the filesystem says about one recorded directory.
-type pathInfo struct {
-	missing bool
-	repo    string // canonical Git common directory; "" outside a repository
-	top     string // worktree root holding the path
-	main    string // the repository's main root
-	linked  bool   // found through a linked worktree
-}
-
 type pathsResolvedMsg struct {
 	gen   int
-	paths map[string]pathInfo
-}
-
-// resolvePath reads Git's on-disk layout to find the repository holding
-// path; no git binary runs. It stats, so it belongs in a command, not in
-// rendering or filtering. A missing path belongs to no repository, even
-// when a parent that still exists does.
-func resolvePath(path, home string) pathInfo {
-	if !filepath.IsAbs(path) {
-		return pathInfo{missing: true}
-	}
-	path = filepath.Clean(path)
-	if _, err := os.Stat(path); err != nil {
-		return pathInfo{missing: true}
-	}
-	for dir := path; ; dir = filepath.Dir(dir) {
-		// The home directory and the filesystem root are never the
-		// project of what lies below them.
-		if dir != path && (isFilesystemRoot(dir) || (home != "" && config.Canonical(dir) == home)) {
-			break
-		}
-		if common, linked, ok := gitCommonDir(dir); ok {
-			info := pathInfo{repo: config.Canonical(common), top: dir, main: dir, linked: linked}
-			// A .git or .bare directory belongs to the folder holding it;
-			// any other bare repository is its own root.
-			base := filepath.Base(common)
-			hidden := base == ".git" || base == ".bare"
-			switch {
-			case common == dir && hidden:
-				info.main = filepath.Dir(dir)
-			case linked && hidden:
-				info.main = filepath.Dir(info.repo)
-			case linked:
-				info.main = info.repo
-			}
-			return info
-		}
-		if isFilesystemRoot(dir) {
-			break
-		}
-	}
-	return pathInfo{}
-}
-
-func isFilesystemRoot(dir string) bool { return filepath.Dir(dir) == dir }
-
-// gitCommonDir reports the Git common directory dir is the root of.
-func gitCommonDir(dir string) (common string, linked, ok bool) {
-	marker := filepath.Join(dir, ".git")
-	if fi, err := os.Stat(marker); err == nil {
-		if fi.IsDir() {
-			return marker, false, true
-		}
-		target, found := strings.CutPrefix(readGitFile(marker), "gitdir:")
-		if !found {
-			return "", false, false
-		}
-		gitDir := joinPath(dir, strings.TrimSpace(target))
-		if shared := readGitFile(filepath.Join(gitDir, "commondir")); shared != "" {
-			return joinPath(gitDir, shared), true, true
-		}
-		return gitDir, false, true // a submodule or separate git directory
-	}
-	if isBareRepository(dir) {
-		return dir, false, true
-	}
-	return "", false, false
-}
-
-func isBareRepository(dir string) bool {
-	for name, wantDir := range map[string]bool{"HEAD": false, "objects": true, "refs": true} {
-		fi, err := os.Stat(filepath.Join(dir, name))
-		if err != nil || fi.IsDir() != wantDir {
-			return false
-		}
-	}
-	return true
-}
-
-// readGitFile returns the trimmed text of a small regular file, or "".
-func readGitFile(path string) string {
-	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
-		return "" // never block opening a pipe
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 4096))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
-}
-
-func joinPath(base, path string) string {
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path)
-	}
-	return filepath.Join(base, path)
+	paths map[string]project.Info
 }
 
 // resolvePathsCmd resolves every distinct session and memory directory
@@ -162,9 +50,9 @@ func (m *appModel) resolvePathsCmd(lists ...[]index.SessionRow) tea.Cmd {
 	m.pathsGen++
 	gen, home := m.pathsGen, m.realHome
 	return func() tea.Msg {
-		paths := make(map[string]pathInfo, len(dirs))
+		paths := make(map[string]project.Info, len(dirs))
 		for _, dir := range dirs {
-			paths[dir] = resolvePath(dir, home)
+			paths[dir] = project.Resolve(dir, home)
 		}
 		return pathsResolvedMsg{gen: gen, paths: paths}
 	}
@@ -215,9 +103,9 @@ func (m *appModel) onPathsResolved(msg pathsResolvedMsg) {
 // a checkout says over what a linked worktree implies.
 func (m *appModel) indexRepositories() {
 	repos := map[string]string{}
-	add := func(info pathInfo) {
-		if info.repo != "" && (repos[info.repo] == "" || !info.linked) {
-			repos[info.repo] = info.main
+	add := func(info project.Info) {
+		if info.Repo != "" && (repos[info.Repo] == "" || !info.Linked) {
+			repos[info.Repo] = info.Main
 		}
 	}
 	add(m.launch)
@@ -230,7 +118,7 @@ func (m *appModel) indexRepositories() {
 // underDir is path containment, except that the home directory and the
 // filesystem root match only themselves.
 func (m *appModel) underDir(dir, root string) bool {
-	if root == m.home || root == m.realHome || isFilesystemRoot(root) {
+	if root == m.home || root == m.realHome || project.IsFilesystemRoot(root) {
 		return dir != "" && dir == root
 	}
 	return withinDir(dir, root)
@@ -239,7 +127,7 @@ func (m *appModel) underDir(dir, root string) bool {
 // inRepo falls back to containment in root until dir has been resolved.
 func (m *appModel) inRepo(dir, repo, root string) bool {
 	if info, ok := m.paths[dir]; ok {
-		return info.repo == repo
+		return info.Repo == repo
 	}
 	return root != "" && m.underDir(dir, root)
 }
