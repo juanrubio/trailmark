@@ -24,17 +24,24 @@ type Start struct {
 	Skill   fs.FS // the files that tell the agent what to do
 	Now     time.Time
 	Missing []string // what the last scan could not read, for the agent
+	Folder  string   // from NewFolder; without one, Write makes one
 }
 
 // Write makes the folder of a new review and returns its path. It
-// returns ErrChanged if the index no longer holds what was counted.
+// returns ErrChanged if the index no longer holds what was counted, and
+// fs.ErrExist if the folder was used before.
 func (s Store) Write(ctx context.Context, ix *index.Index, plan *Plan, start Start) (folder string, err error) {
 	if s.Inside(plan.Project) {
 		return "", ErrInside
 	}
-	review, err := newReview()
-	if err != nil {
-		return "", err
+	if start.Folder == "" {
+		if start.Folder, err = s.NewFolder(); err != nil {
+			return "", err
+		}
+	}
+	review := filepath.Base(start.Folder)
+	if !validReview(review) || start.Folder != s.folder(review) {
+		return "", fmt.Errorf("%q is not a folder for a review", start.Folder)
 	}
 	if err := os.MkdirAll(s.openDir(), 0o700); err != nil {
 		return "", err
@@ -44,6 +51,11 @@ func (s Store) Write(ctx context.Context, ix *index.Index, plan *Plan, start Sta
 		return "", err
 	}
 	defer release()
+	for _, used := range []string{s.folder(review), filepath.Join(s.projectDir(plan.Project.Key), review+".json")} {
+		if _, err := os.Lstat(used); err == nil {
+			return "", fmt.Errorf("%s: %w", used, fs.ErrExist)
+		}
+	}
 	// Under another name, so that no agent finds half a folder.
 	half := filepath.Join(s.openDir(), halfWritten+review)
 	defer func() {

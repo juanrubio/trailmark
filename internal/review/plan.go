@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -101,7 +102,12 @@ func (s Store) Plan(ctx context.Context, ix *index.Index, p Project, o Options) 
 		return nil, err
 	}
 	defer snapshot.Close()
-	plan := &Plan{Project: p, Last: marks.Last, Open: s.open(records), All: o.All}
+	plan := &Plan{Project: p, Open: s.open(records), All: o.All}
+	if marks.Last != nil {
+		last := *marks.Last
+		last.File = filepath.Join(s.projectDir(p.Key), filepath.Base(last.File))
+		plan.Last = &last
+	}
 	sessions, err := plan.sessions(ctx, snapshot)
 	if err != nil {
 		return nil, err

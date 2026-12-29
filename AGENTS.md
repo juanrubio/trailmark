@@ -35,7 +35,8 @@ agent logs to be interesting; the tests need neither.
 - `internal/cli/` — the minimal launch interface: `trailmark`,
   `--help`, and `--version` only. Operations live in the TUI.
 - `internal/tui/` — the Bubble Tea app: recent-work list, transcript
-  reading and search, continuation choices, the Memories view.
+  reading and search, continuation choices, the review sheet, the
+  Memories view.
 - `internal/adapter/` — read-only per-harness parsers
   (`claudecode/`, `codex/`, `agy/`) behind the adapter contract in
   `adapter.go`.
@@ -53,9 +54,9 @@ agent logs to be interesting; the tests need neither.
 - `internal/project/` — which folders belong to one project: a Git
   repository with its worktrees, or one folder.
 - `internal/review/` — prepares past sessions for the user's own agent to
-  review, and remembers what was read
-  ([design](docs/session-review-design.md)). Nothing in the TUI uses it
-  yet. Its `reviewtest/` writes the made-up project and its logs.
+  review, checks and saves its findings, and remembers what was read
+  ([design](docs/session-review-design.md)). Its `reviewtest/` writes the
+  made-up project and its logs.
 - `skills/` — the instructions Trailmark gives to that agent. They are
   built into the program, so a change here needs a new build and a new
   trial by hand in a real harness.
@@ -88,7 +89,8 @@ agent logs to be interesting; the tests need neither.
 
 - **Source logs and memory files are never modified.** Adapters are
   read-only, always. Trailmark writes only its own config, derived
-  index and launch files (see [docs/configuration.md](docs/configuration.md)).
+  index, launch files and reviews (see
+  [docs/configuration.md](docs/configuration.md)).
 - **Everything stays on-device.** No network features. Source text is
   stripped of terminal control and escape sequences before rendering
   (`sanitizeText` in `internal/tui/sanitize.go`, or `oneLine` there

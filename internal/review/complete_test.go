@@ -211,7 +211,7 @@ func TestFindingsThatCannotBeReadAreKept(t *testing.T) {
 			if err := spoil(path); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now); err == nil || !strings.Contains(err.Error(), path) {
+			if _, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now, nil); err == nil || !strings.Contains(err.Error(), path) {
 				t.Errorf("the error does not say which file: %v", err)
 			}
 			if err := w.store.Prune(time.Now().Add(15*24*time.Hour), nil); err != nil {
@@ -325,11 +325,11 @@ func TestAFolderThatCannotBeDeleted(t *testing.T) {
 	}
 	defer os.Chmod(locked, 0o700)
 	w.write(filepath.Join(folder, "findings.md"), "Status: finished\n## Read\n- sessions/01-1.md\n- sessions/02-1.md\n## Findings\n"+twoFindings)
-	results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now)
+	results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now, nil)
 	if err == nil || len(results) != 1 || results[0].Findings != 2 {
 		t.Errorf("the first time: %+v, %v", results, err)
 	}
-	if results, err = w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now); err == nil || len(results) != 0 {
+	if results, err = w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now, nil); err == nil || len(results) != 0 || !strings.HasPrefix(err.Error(), "its folder could not be deleted: ") {
 		t.Errorf("the second time: %+v, %v", results, err)
 	}
 }

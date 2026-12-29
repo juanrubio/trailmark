@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/juanrubio/trailmark/internal/continuation"
@@ -66,7 +65,7 @@ func run(dir string, agent model.Provider) error {
 		return err
 	}
 	store := review.Store{Dir: filepath.Join(dir, "data-reviews")}
-	finished, err := store.FinishAll(ctx, ix, project, time.Now())
+	finished, err := store.FinishAll(ctx, ix, project, time.Now(), nil)
 	if err != nil {
 		return err
 	}
@@ -92,9 +91,6 @@ func run(dir string, agent model.Provider) error {
 	if err != nil {
 		return err
 	}
-	for i, a := range arguments {
-		arguments[i] = continuation.ShellQuote(a)
-	}
-	fmt.Printf("New: %d sessions, about %d tokens\n\ncd -- %s && %s\n", len(plan.Parts), plan.Tokens, continuation.ShellQuote(made.Dir), strings.Join(arguments, " "))
+	fmt.Printf("New: %d sessions, about %d tokens\n\n%s\n", len(plan.Parts), plan.Tokens, continuation.CommandLine(made.Dir, nil, arguments))
 	return nil
 }

@@ -194,7 +194,7 @@ func (w *world) finish(cwd, folder, findings string, files ...string) Result {
 		text += "- " + f + "\n"
 	}
 	w.write(filepath.Join(folder, "findings.md"), text+"\n## Findings\n\n"+findings)
-	result, err := w.store.Finish(context.Background(), w.ix, w.project(cwd), filepath.Base(folder), w.now)
+	result, err := w.store.Finish(context.Background(), w.ix, w.project(cwd), filepath.Base(folder), w.now, nil)
 	if err != nil {
 		w.t.Fatal(err)
 	}

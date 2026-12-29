@@ -29,7 +29,7 @@ Session history is fragmented across agent-specific directories and formats. Aft
 
 ### Non-goals for MVP
 
-- Starting, resuming, forking, or attaching to coding agents directly. The MVP helps choose a continuation mode and prepares/copies validated native commands. Since then, Trailmark also [opens them](docs/tmux-design.md) when the user asks.
+- Starting, resuming, forking, or attaching to coding agents directly. The MVP helps choose a continuation mode and prepares/copies validated native commands. Since then, Trailmark also [opens them](docs/tmux-design.md) when the user asks, and starts a [review of past sessions](docs/session-review-design.md) in them.
 - Steering or terminating coding agents, or watching what they do. This still holds.
 - Requiring sessions to be created through Trailmark or ACP.
 - Cloud sync, shared team history, telemetry, or a hosted account.
@@ -144,6 +144,12 @@ Across these workflows, a malformed or unavailable source must not prevent brows
    - Show notes and consolidated sections by default; index, overview, supporting, and raw material are available through the category control. Provide harness, project, and text filters plus literal case-insensitive content search grouped by entry with snippets and match navigation. Format Markdown, with `v` toggling the exact raw source; refresh is explicit (`R`) and retains selection by section identity (canonical path + heading path + occurrence index). Copying is explicit and includes the source reference; selecting never copies.
    - Editing, deleting, merging, importing, synchronizing, or model-generated memory content is out of scope. Trailmark does not claim to know which memories a running agent loaded or used.
 
+8. **Reviewing past sessions**
+   - Prepare the past sessions of one project, of all harnesses, for the user's own agent to review, and start that agent in a new conversation. Trailmark calls no model and judges nothing itself: the instructions it hands over are in `skills/`.
+   - Before anything is written or started, show how much would be read, by which harness, what may be missing, and to whose provider it goes. Add no option that skips a permission question of the harness.
+   - Replace what looks like a key, a token or a password in the text handed over, and say that this cannot find all of them.
+   - Check that each quote in the findings is in the message it names, save the findings with the user's marks, and give the next review only what is new. What counts as read comes from Trailmark's own record, never from what the agent wrote alone. When in doubt, read again.
+
 ### Project identity and session relationships
 
 - Preserve the cwd recorded in the log even if it no longer exists. Keep it separate from any current resolved path or project grouping.
@@ -206,8 +212,9 @@ Internal session references must still disambiguate provider and source store. C
 
 ## 8. Privacy, safety, and reliability
 
-- Treat transcripts as sensitive: the MVP makes no network requests, including for telemetry, model calls, or automatic updates. Explicit user copying is the only context transfer described by the MVP; no automatic export or upload is permitted.
-- Keep the source logs read-only. Store only derived index/cache data and launch files in Trailmark's own application-data location.
+- Treat transcripts as sensitive: the MVP makes no network requests, including for telemetry, model calls, or automatic updates. Explicit user copying is the only context transfer described by the MVP; no automatic export or upload is permitted. A review of past sessions is started by the user, who sees first whose provider receives the text; the user's own agent sends it, not Trailmark.
+- Keep the source logs read-only. Store only derived index/cache data, launch files and reviews in Trailmark's own application-data locations.
+- Copy session text for a review only when the user asks for one, readable only by the current user, and delete the copy when the review is finished and its agent has ended, or after 14 days without a change. Keep the findings until the user deletes them; clearing the cache does not.
 - Treat full-text indexes and excerpts as sensitive copies of source content and use permissions restricted to the current user. Document the data location and clearing behavior.
 - Do not log transcript bodies or secrets to diagnostic output.
 - Handle missing directories, permission errors, malformed JSONL, partial final lines, and provider schema changes without hiding other valid sessions.

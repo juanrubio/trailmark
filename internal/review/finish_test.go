@@ -45,7 +45,7 @@ func TestFinishing(t *testing.T) {
 	folder := w.start(w.plan(dir))
 	project, review := w.project(dir), filepath.Base(folder)
 	finish := func() (Result, error) {
-		return w.store.Finish(context.Background(), w.ix, project, review, w.now)
+		return w.store.Finish(context.Background(), w.ix, project, review, w.now, nil)
 	}
 	if _, err := finish(); !errors.Is(err, ErrOpen) {
 		t.Errorf("without findings: %v", err)
@@ -152,7 +152,7 @@ func TestBrokenFindings(t *testing.T) {
 			w.twoSessions(dir)
 			folder := w.start(w.plan(dir))
 			w.write(filepath.Join(folder, "findings.md"), text)
-			result, err := w.store.Finish(context.Background(), w.ix, w.project(dir), filepath.Base(folder), w.now)
+			result, err := w.store.Finish(context.Background(), w.ix, w.project(dir), filepath.Base(folder), w.now, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,11 +171,11 @@ func TestBrokenFindings(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(folder, "findings.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.store.Finish(context.Background(), w.ix, w.project(dir), filepath.Base(folder), w.now); err == nil {
+	if _, err := w.store.Finish(context.Background(), w.ix, w.project(dir), filepath.Base(folder), w.now, nil); err == nil {
 		t.Error("findings outside the folder were read")
 	}
 	for _, name := range []string{"", ".", "..", "../projects", strings.Repeat("A", 32), strings.Repeat("a", 32)} {
-		if _, err := w.store.Finish(context.Background(), w.ix, w.project(dir), name, w.now); err == nil {
+		if _, err := w.store.Finish(context.Background(), w.ix, w.project(dir), name, w.now, nil); err == nil {
 			t.Errorf("finished %q", name)
 		}
 	}
@@ -242,7 +242,7 @@ func TestFinishedReviewsAreFoundWhenTheSheetOpens(t *testing.T) {
 		w.write(filepath.Join(folder, "findings.md"), "Status: finished\n## Read\n- sessions/01-1.md\n- sessions/02-1.md\n")
 	}
 	w.write(filepath.Join(open, "findings.md"), "Status: open\n")
-	results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now)
+	results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now, nil)
 	if err != nil || len(results) != 2 {
 		t.Errorf("%d results, %v", len(results), err)
 	}

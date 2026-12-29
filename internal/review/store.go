@@ -91,6 +91,7 @@ type record struct {
 	All      bool           `json:"all,omitempty"` // everything is read again
 	Sessions []given        `json:"sessions"`
 	Finished *time.Time     `json:"finished,omitempty"`
+	Ended    time.Time      `json:"ended,omitzero"` // the last change of the findings that were saved
 	Findings []Finding      `json:"findings,omitempty"`
 	NotFound int            `json:"not_found,omitempty"`
 	Unread   int            `json:"unread,omitempty"`
@@ -151,6 +152,18 @@ type Last struct {
 	Date     time.Time      `json:"date"`
 	Agent    model.Provider `json:"agent"`
 	Findings int            `json:"findings"`
+	// File holds the findings. In marks.json it is a name only.
+	File string `json:"file"`
+}
+
+// NewFolder names the folder of a new review, for a command that is
+// shown before Write makes the folder.
+func (s Store) NewFolder() (string, error) {
+	review, err := newReview()
+	if err != nil {
+		return "", err
+	}
+	return s.folder(review), nil
 }
 
 func (s Store) readMarks(key string) (marks, error) {

@@ -61,6 +61,7 @@ func (m *appModel) openSheet(action continuation.Action) tea.Cmd {
 	}
 	prepared := m.prepare(c.row, action)
 	m.sheet, m.sheetState, m.sheetScroll = &prepared, "", 0
+	m.review = nil
 	m.overlay = overlaySheet
 	m.opening = sheetOpening{seq: m.opening.seq + 1, source: c.row.SourcePath}
 	if m.deps.opener == nil || !prepared.Available {
@@ -87,8 +88,11 @@ func (m *appModel) checkOpening() tea.Cmd {
 }
 
 func (m *appModel) closeSheet() {
+	if m.review != nil {
+		m.review.stop()
+	}
 	m.overlay = overlayNone
-	m.sheet = nil
+	m.sheet, m.review = nil, nil
 	m.opening = sheetOpening{seq: m.opening.seq + 1} // drops what is still to come
 }
 
@@ -130,6 +134,14 @@ func (m *appModel) openFromSheet(key string) tea.Cmd {
 		return nil
 	}
 	ctx, op, request, check := m.ctx, m.deps.opener, o.request, o.check
+	open := func(where openWhere) openResult {
+		if request.before != nil {
+			if err := request.before(); err != nil {
+				return openResult{err: err}
+			}
+		}
+		return op.open(ctx, request, check, where)
+	}
 	var start func() openResult
 	switch {
 	case o.warned():
@@ -138,9 +150,9 @@ func (m *appModel) openFromSheet(key string) tea.Cmd {
 		}
 		start = func() openResult { return op.show(ctx, check.at.Window) }
 	case key == "enter" && check.tmux:
-		start = func() openResult { return op.open(ctx, request, check, openTmux) }
+		start = func() openResult { return open(openTmux) }
 	default:
-		start = func() openResult { return op.open(ctx, request, check, openHere) }
+		start = func() openResult { return open(openHere) }
 	}
 	o.phase, o.notice = openStarting, ""
 	o.seq++
@@ -165,13 +177,16 @@ func (m *appModel) onOpened(msg openedMsg) tea.Cmd {
 		m.opening.notice = "That window has closed."
 		return m.checkOpening()
 	case r.err != nil:
-		m.opening.notice = "Nothing was opened: " + r.err.Error()
-		return nil
+		return m.sheetFailed(r.err, "Nothing was opened")
+	}
+	agent := endedAgent{dir: m.opening.request.prepared.TargetDir}
+	if m.review != nil {
+		agent.review = m.review.ready.agents[m.review.agent].folder
 	}
 	m.closeSheet()
 	m.notice = oneLine(r.notice)
 	m.returning.opened = m.notice
-	watch := m.watchLaunch(r.launch)
+	watch := m.watchLaunch(r.launch, agent)
 	return tea.Batch(m.runInTerminal(r), watch)
 }
 
@@ -185,7 +200,14 @@ func (m *appModel) onSheetKey(s string) (tea.Model, tea.Cmd) {
 		}
 	case "enter", "o":
 		return m, m.openFromSheet(s)
+	case "tab", "shift+tab":
+		if m.review != nil {
+			return m, m.changeReviewAgent(map[string]int{"tab": 1, "shift+tab": -1}[s])
+		}
 	case "a":
+		if m.review != nil {
+			return m, m.readAllAgain()
+		}
 		if m.opening.warned() {
 			m.opening.request.anyway = true
 		}
@@ -215,38 +237,20 @@ func (m *appModel) viewSheet(w, h int) string {
 	if m.sheet == nil {
 		return ""
 	}
-	p := m.sheet
-	lines := []string{m.styles().heading.Render(p.Title), ""}
-	if p.Purpose != "" {
-		lines = append(lines, wrap(oneLine(p.Purpose), w)...)
-	}
-	lines = append(lines, "Provider: "+providerLabel(p.Provider), "", m.styles().heading.Render("Command"))
-	selectable := selectableState(m.sheetState)
-	switch {
-	case !p.Available:
-		lines = append(lines, wrap("Unavailable: "+oneLine(p.Reason), w)...)
-	case selectable:
+	p, selectable := m.sheet, selectableState(m.sheetState)
+	// Commands with control characters are refused, so oneLine changes
+	// nothing in one: what is shown is what is copied or run.
+	command := wrap(oneLine(p.Command), w)
+	if selectable {
 		// One unbroken line: the terminal soft-wraps it without
 		// inserting characters, so manual selection stays exact.
-		lines = append(lines, oneLine(p.Command))
-	default:
-		// Prepare refuses control characters, so oneLine changes nothing
-		// in a prepared command: what is shown is what is copied or run.
-		lines = append(lines, wrap(oneLine(p.Command), w)...)
+		command = []string{oneLine(p.Command)}
 	}
-	commandEnd := len(lines)
-	lines = append(lines, "", m.styles().heading.Render("What happens"))
-	lines = append(lines, wrap(p.History, w)...)
-	lines = append(lines, "", m.styles().heading.Render("Target directory"))
-	target := p.TargetDir
-	if target == "" {
-		target = "unavailable"
+	text := m.continuationLines
+	if m.review != nil {
+		text = m.reviewLines
 	}
-	lines = append(lines, wrap(oneLine(target), w)...)
-	if p.ConfigHome != "" {
-		lines = append(lines, "")
-		lines = append(lines, wrap("This command uses the settings, hooks and MCP servers in "+oneLine(p.ConfigHome), w)...)
-	}
+	lines, commandEnd := text(w, command)
 
 	// The actions always fit. Notes give way to them, and leave a line
 	// for the text above.
@@ -270,6 +274,35 @@ func (m *appModel) viewSheet(w, h int) string {
 	return body + "\n" + strings.Join(pinned, "\n")
 }
 
+// continuationLines is the text above the actions for a session, and
+// where its command ends.
+func (m *appModel) continuationLines(w int, command []string) (lines []string, commandEnd int) {
+	p := m.sheet
+	lines = []string{m.styles().heading.Render(p.Title), ""}
+	if p.Purpose != "" {
+		lines = append(lines, wrap(oneLine(p.Purpose), w)...)
+	}
+	lines = append(lines, "Provider: "+providerLabel(p.Provider), "", m.styles().heading.Render("Command"))
+	if !p.Available {
+		command = wrap("Unavailable: "+oneLine(p.Reason), w)
+	}
+	lines = append(lines, command...)
+	commandEnd = len(lines)
+	lines = append(lines, "", m.styles().heading.Render("What happens"))
+	lines = append(lines, wrap(p.History, w)...)
+	lines = append(lines, "", m.styles().heading.Render("Target directory"))
+	target := p.TargetDir
+	if target == "" {
+		target = "unavailable"
+	}
+	lines = append(lines, wrap(oneLine(target), w)...)
+	if p.ConfigHome != "" {
+		lines = append(lines, "")
+		lines = append(lines, wrap("This command uses the settings, hooks and MCP servers in "+oneLine(p.ConfigHome), w)...)
+	}
+	return lines, commandEnd
+}
+
 // sheetNotes are the lines above the actions, the latest news first.
 func (m *appModel) sheetNotes(w int) []string {
 	var notes []string
@@ -287,11 +320,14 @@ func (m *appModel) sheetNotes(w int) []string {
 		notes = append(notes, wrap(copyStatus(m.sheetState), w)...)
 	}
 	o := m.opening
-	if o.phase == openNotOffered {
-		return notes
+	if m.review != nil && !m.review.reading && m.review.notice != "" {
+		add(m.review.notice, m.styles().gold)
 	}
 	if o.notice != "" {
 		add(o.notice, m.styles().gold)
+	}
+	if o.phase == openNotOffered {
+		return notes
 	}
 	switch check := o.check; {
 	case check.reason != "":
@@ -314,6 +350,9 @@ func (m *appModel) sheetActions(w int) []string {
 	hints := []string{"c", "Copy command", "Esc", "Back"}
 	if m.sheet == nil || !m.sheet.Available {
 		hints = hints[2:]
+	}
+	if m.review != nil && m.review.offersAll() {
+		hints = append([]string{"a", "Read everything again"}, hints...)
 	}
 	enter := func(label string) {
 		for i, line := range wrap("Enter "+label, w) {

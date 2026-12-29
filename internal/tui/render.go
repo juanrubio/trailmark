@@ -172,11 +172,11 @@ func (m *appModel) renderFooter(w int) string {
 		if m.twoPanesNext() {
 			back = "Two panes"
 		}
-		keys = append(keys, "/", "Find", "[ ]", "Matches", "e", "Work", "v", switchLabel(m.showSource), "Esc", back, "?", "Help")
+		keys = append(keys, "/", "Find", "[ ]", "Matches", "e", "Work", "v", switchLabel(m.showSource), "b", "Review", "Esc", back, "?", "Help")
 		lines = append(lines, m.hintLines(w, keys...)...)
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "x", "tmux", "?", "Help", "q", "Quit")...)
+	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "b", "Review", "m", "Memories", "x", "tmux", "?", "Help", "q", "Quit")...)
 	if m.windowDays != 0 && len(m.visibleSessions()) == 0 && m.filterElsewhere() == 0 {
 		lines = append(lines, m.styles().path.Render("Show all time: ")+m.shortcutHints("", "w", "then All time"))
 	}
@@ -499,6 +499,7 @@ func (m *appModel) viewHelp(w, h int) string {
 		"PgUp/PgDown  Page transcript or overview",
 		"s            Search session content",
 		"r / f / n    Resume, fork, clean session (open or copy)",
+		"b            Review the past sessions of the project with your agent",
 		"c            Copy directory or session context",
 		"m / x        Memories / tmux sessions (from the list or overview)",
 		",            Sources and settings",

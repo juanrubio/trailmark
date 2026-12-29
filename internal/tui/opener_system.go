@@ -36,17 +36,23 @@ func newSystemOpener(home string) (*systemOpener, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := config.DataDir()
+	store, err := launchStore()
 	if err != nil {
 		return nil, err
 	}
-	if data, err = filepath.Abs(data); err != nil {
-		return nil, err
-	}
 	return &systemOpener{
-		self: self, store: launch.Store{Dir: filepath.Join(data, "launches")}, home: home, environ: os.Environ,
+		self: self, store: store, home: home, environ: os.Environ,
 		terminal: func() (uint64, error) { return tmux.TerminalID(os.Stdout) }, proc: "/proc",
 	}, nil
+}
+
+func launchStore() (launch.Store, error) {
+	data, err := config.DataDir()
+	if err != nil {
+		return launch.Store{}, err
+	}
+	data, err = filepath.Abs(data)
+	return launch.Store{Dir: filepath.Join(data, "launches")}, err
 }
 
 func (o *systemOpener) lookup(name string) (value string, set bool) {

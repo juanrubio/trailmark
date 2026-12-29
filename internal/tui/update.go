@@ -79,7 +79,10 @@ func (m *appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.initialTick()
 	case scanDoneMsg:
 		m.onScanDone(msg)
+		m.sayReviews(msg.saved)
 		return m, m.resolvePathsCmd(m.sessions, msg.sessions)
+	case reviewReadyMsg:
+		return m, m.onReviewReady(msg)
 	case pathsResolvedMsg:
 		m.onPathsResolved(msg)
 		return m, nil
@@ -373,6 +376,8 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 		return m, m.openSheet(continuation.Fork)
 	case "n":
 		return m, m.openSheet(continuation.Clean)
+	case "b":
+		return m, m.openReview()
 	case "c":
 		m.openCopyMenu()
 	case "s":
@@ -482,6 +487,8 @@ func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 		return m, m.openSheet(continuation.Fork)
 	case "n":
 		return m, m.openSheet(continuation.Clean)
+	case "b":
+		return m, m.openReview()
 	case "c":
 		m.openCopyMenu()
 		return m, nil

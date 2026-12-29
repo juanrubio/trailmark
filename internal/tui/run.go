@@ -54,14 +54,14 @@ func Run(ctx context.Context, deps Deps) error {
 	home, _ := os.UserHomeDir()
 	launchDir, _ := os.Getwd()
 
-	scanAndLoad := func(scanCtx, loadCtx context.Context) ([]index.SessionRow, []string, error) {
+	scanAndLoad := func(scanCtx, loadCtx context.Context) ([]index.SessionRow, scan.Stats, error) {
 		if !runtime.start() {
-			return nil, nil, context.Canceled
+			return nil, scan.Stats{}, context.Canceled
 		}
 		defer runtime.finish()
 		stats, scanErr := scanLatest(scanCtx, deps.Config, deps.Scanner)
 		fresh, loadErr := load(loadCtx)
-		return fresh, stats.FailedRoots, errors.Join(scanErr, loadErr)
+		return fresh, stats, errors.Join(scanErr, loadErr)
 	}
 	rescan := func(rescanCtx context.Context) ([]index.SessionRow, []string, error) {
 		child, finish := runtime.rescanContext(rescanCtx)
@@ -70,11 +70,18 @@ func Run(ctx context.Context, deps Deps) error {
 		defer cancel()
 		detach := context.AfterFunc(ctx, cancel)
 		defer detach()
-		return scanAndLoad(child, ctx)
+		fresh, stats, err := scanAndLoad(child, ctx)
+		return fresh, stats.FailedRoots, err
 	}
+	reviews, reviewsErr := newSystemReviewer(deps, config.Canonical(home), runtime, func(scanCtx context.Context) ([]index.SessionRow, scan.Stats, error) {
+		return scanAndLoad(scanCtx, ctx)
+	})
 	scanCmd := func() tea.Msg {
-		fresh, failed, err := scanAndLoad(initialCtx, ctx)
-		return scanDoneMsg{sessions: fresh, failedRoots: failed, err: err}
+		fresh, stats, err := scanAndLoad(initialCtx, ctx)
+		if reviewsErr == nil {
+			reviews.prune()
+		}
+		return scanDoneMsg{sessions: fresh, failedRoots: stats.FailedRoots, err: err}
 	}
 	// loadMemories runs inside the load command, off the update
 	// goroutine: all filesystem-bound derivation (root discovery,
@@ -142,6 +149,9 @@ func Run(ctx context.Context, deps Deps) error {
 		loadMemories:   loadMemories,
 		rescan:         rescan,
 		settings:       &settingsBackend{cfg: deps.Config, ix: deps.Index, scanner: deps.Scanner, runtime: runtime},
+	}
+	if reviewsErr == nil {
+		d.reviews = reviews
 	}
 	// Without it, commands can still be copied.
 	if o, err := newSystemOpener(config.Canonical(home)); err == nil {

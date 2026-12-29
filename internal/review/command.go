@@ -6,6 +6,11 @@ import (
 	"github.com/juanrubio/trailmark/internal/model"
 )
 
+// Agents are the harnesses that Trailmark can start a review in.
+func Agents() []model.Provider {
+	return []model.Provider{model.ProviderClaudeCode, model.ProviderCodex, model.ProviderAgy}
+}
+
 // Command returns the arguments that start a harness with the review in
 // a folder. The message comes first: Claude Code takes everything after
 // --add-dir for another folder. No option here answers a question of the

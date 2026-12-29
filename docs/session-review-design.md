@@ -1,7 +1,7 @@
 # Design: review your past sessions from Trailmark
 
 **Status: accepted on 2026-12-29 ([#101](https://github.com/juanrubio/trailmark/issues/101)).
-Steps 1 and 2 of section 15 are implemented; nothing of them can be seen in Trailmark yet.**
+Steps 1 to 3 of section 15 are implemented.**
 Written against version 0.9.0.
 
 ## 1. Intent
@@ -85,7 +85,7 @@ what is new.
 ### In Trailmark
 
 `b` in the list or the overview opens a sheet for the project of the selected
-session. `r` is Resume, and `v` is planned for formatted text (#99).
+session. `r` is Resume, and `v` switches formatted text on and off.
 
 ```text
  Review past sessions
@@ -103,8 +103,8 @@ session. `r` is Resume, and `v` is planned for formatted text (#99).
 
  What happens
  Your agent reads the new sessions of all harnesses with their outputs, and 5
- earlier findings. It checks them against this project and shows at most 12.
- What it reads goes to the provider of Claude Code.
+ earlier findings. It checks what it finds against this project, and shows at most
+ 12 findings. What it reads goes to the provider of Claude Code.
 
  Enter Open in tmux session "lantern" (new window)
  o Open in this terminal   c Copy command   Esc Back
@@ -127,7 +127,8 @@ session. `r` is Resume, and `v` is planned for formatted text (#99).
   the reason and offers no review.
 - **What may be missing** is on the sheet, from this scan: folders and files that could not
   be read, logs that were read only in part, and old files that your indexing period leaves
-  out. You can go on.
+  out. It also counts sessions that are not included, as their folder no longer exists. You
+  can go on.
 - **Nothing new:** the sheet says so and offers `a`, to read everything again.
 - **A lot of new text:** a review takes about 150,000 tokens of conversation at most,
   the newest sessions first. The sheet says how much stays for the next review.
@@ -282,13 +283,18 @@ for that project. If it is finished, Trailmark:
 2. saves the findings, and moves the marks forward by its own record, over the files that
    were read, up to the first one that was not. A file counts only if its line under **Read**
    says nothing else: "sessions/02-1.md, only the start" is not read;
-3. deletes the folder in `open/` with the session text.
+3. deletes the folder in `open/` with the session text. If an agent that Trailmark opened
+   still runs in it, the folder stays until that has ended, and findings that change until
+   then are saved again.
+
+If an agent is opened for a review and ends, Trailmark says what became of that review: saved,
+or not finished. The end of another agent in the same folder says nothing about it.
 
 An unfinished review changes no marks. The sheet mentions it: you can resume its
 conversation from the list, or start a new review. **Starting one never deletes another:** you
 may have only detached from it, or started it by hand from a copied command. A folder is
 deleted 14 days after its last change, but not while an agent that Trailmark opened runs in it,
-and not while it holds finished findings that could not be saved, or some that cannot be read.
+and not while it holds finished findings that were not saved yet, or some that cannot be read.
 If two reviews overlap, the mark that reaches further counts.
 
 **Reading everything again** can take several reviews. When the first one is finished, the marks

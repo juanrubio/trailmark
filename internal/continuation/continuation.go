@@ -22,6 +22,9 @@ const (
 	Resume Action = "resume"
 	Fork   Action = "fork"
 	Clean  Action = "clean"
+	// Review starts a new conversation that reviews a project. Its
+	// command is prepared by the package review, not by Prepare.
+	Review Action = "review"
 )
 
 // Prepared is one continuation sheet's content.
@@ -169,18 +172,26 @@ func Prepare(r Request) Prepared {
 		p.Args = append(p.Args, values.Replace(field))
 	}
 	p.Args = append(p.Args, r.Options...)
-	command := "cd -- " + ShellQuote(cwd) + " &&"
-	if change := r.Home.Env.Shell(); change != "" {
+	if r.Home.Env.Name != "" {
 		p.Env = []EnvChange{r.Home.Env}
-		command += " " + change
 	}
-	for _, arg := range p.Args {
-		command += " " + quoteArg(arg)
-	}
-	p.Command = command
+	p.Command = CommandLine(cwd, p.Env, p.Args)
 	p.Available = true
 	p.OpenReason = openReason(r)
 	return p
+}
+
+// CommandLine is what to type in a shell to run a program with its
+// arguments in a directory.
+func CommandLine(dir string, env []EnvChange, args []string) string {
+	command := "cd -- " + ShellQuote(dir) + " &&"
+	for _, change := range env {
+		command += " " + change.Shell()
+	}
+	for _, arg := range args {
+		command += " " + quoteArg(arg)
+	}
+	return command
 }
 
 // openReason says why Trailmark cannot start the command itself. A

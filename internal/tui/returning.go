@@ -22,11 +22,13 @@ type returningState struct {
 	launches []watchedLaunch // still running, as far as is known
 	opened   string          // the notice about the last one
 	ticking  bool
-	scanID   int // the scan started on returning
+	scanID   int    // the scan started on returning
+	failed   string // the notice about an agent that did not run well
 }
 
 type watchedLaunch struct {
 	path  string
+	agent endedAgent // once it has ended
 	since time.Time
 }
 
@@ -43,11 +45,11 @@ type launchStatesMsg struct {
 	back   bool // asked because the terminal is back
 }
 
-func (m *appModel) watchLaunch(path string) tea.Cmd {
+func (m *appModel) watchLaunch(path string, agent endedAgent) tea.Cmd {
 	if path == "" {
 		return nil
 	}
-	m.returning.launches = append(m.returning.launches, watchedLaunch{path: path, since: m.now()})
+	m.returning.launches = append(m.returning.launches, watchedLaunch{path: path, agent: agent, since: m.now()})
 	return m.launchTick()
 }
 
@@ -75,6 +77,9 @@ func (m *appModel) onTerminalBack(msg terminalBackMsg) tea.Cmd {
 	case msg.err != nil:
 		m.notice = oneLine(msg.failed + ": " + sentence(msg.err))
 	}
+	if msg.err != nil {
+		m.returning.failed = m.notice
+	}
 	if m.tmux == nil {
 		return m.askLaunches(true)
 	}
@@ -98,11 +103,13 @@ func (m *appModel) askLaunches(back bool) tea.Cmd {
 func (m *appModel) onLaunchStates(msg launchStatesMsg) tea.Cmd {
 	scan := msg.back
 	var still []watchedLaunch
+	var ended []endedAgent
 	for _, l := range m.returning.launches {
 		state, asked := msg.states[l.path]
 		switch {
 		case asked && state == launch.Ended:
 			scan = true
+			ended = append(ended, l.agent)
 			if m.notice == m.returning.opened {
 				m.notice = "" // it is no longer open
 			}
@@ -115,7 +122,7 @@ func (m *appModel) onLaunchStates(msg launchStatesMsg) tea.Cmd {
 	if !scan {
 		return m.launchTick()
 	}
-	return tea.Batch(m.returnScan(), m.launchTick())
+	return tea.Batch(m.finishReviews(m.returnScan(), ended), m.launchTick())
 }
 
 // returnScan looks for what an agent has written. Results that are
