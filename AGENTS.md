@@ -48,6 +48,12 @@ agent logs to be interesting; the tests need neither.
   and may hide only the marks; its fuzz test checks that.
 - `internal/continuation/` — prepares native resume/fork/clean-session
   commands, as text to copy and as arguments to start; it runs nothing.
+- `internal/project/` — which folders belong to one project: a Git
+  repository with its worktrees, or one folder.
+- `internal/review/` — prepares past sessions for the user's own agent to
+  review, and remembers what was read
+  ([design](docs/session-review-design.md)). Nothing in the TUI uses it
+  yet.
 - `internal/launch/` — opens a prepared command: the supervisor (a
   second copy of Trailmark that starts the agent and waits for it), the
   launch files, and what is known about conversations already open.
@@ -66,6 +72,8 @@ agent logs to be interesting; the tests need neither.
   [benchmarks.md](docs/benchmarks.md),
   [validation.md](docs/validation.md),
   [tmux-design.md](docs/tmux-design.md) (opening conversations),
+  [session-review-design.md](docs/session-review-design.md) (reviewing
+  past sessions),
   [memory-browser-plan.md](docs/memory-browser-plan.md), and
   [web-interface-plan.md](docs/web-interface-plan.md) (a deferred
   proposal, not implemented).

@@ -468,7 +468,15 @@ type SessionRow struct {
 
 // ListSessions returns sessions newest-activity first.
 func (ix *Index) ListSessions(ctx context.Context, limit int) ([]SessionRow, error) {
-	rows, err := ix.reader.QueryContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial
+	return listSessions(ctx, ix.reader, limit)
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func listSessions(ctx context.Context, q querier, limit int) ([]SessionRow, error) {
+	rows, err := q.QueryContext(ctx, `SELECT source_path, provider, native_id, title, purpose, purpose_origin, cwd, store, parent_id, forked_from, sidechain, last_activity, partial
 		FROM sessions ORDER BY COALESCE(last_activity, 0) DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
