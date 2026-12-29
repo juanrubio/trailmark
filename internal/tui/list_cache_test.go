@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/juanrubio/trailmark/internal/index"
+	"github.com/juanrubio/trailmark/internal/project"
 )
 
 // renderListInFull is the previous renderer, which built every card and
@@ -124,7 +125,7 @@ func TestCardCacheFollowsEveryInput(t *testing.T) {
 		pick(selectorProject, "/home/dev/repos/infra")
 		m.project = repoScope + "/fictional/.git"
 		m.cards()
-		m.Update(pathsResolvedMsg{gen: 1, paths: map[string]pathInfo{"/home/dev/repos/infra": {repo: "/fictional/.git"}}})
+		m.Update(pathsResolvedMsg{gen: 1, paths: map[string]project.Info{"/home/dev/repos/infra": {Repo: "/fictional/.git"}}})
 	})
 	m.project = ""
 	check("calendar day", func() {

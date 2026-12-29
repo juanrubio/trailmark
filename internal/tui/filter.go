@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/juanrubio/trailmark/internal/index"
+	"github.com/juanrubio/trailmark/internal/project"
 )
 
 // card is one selectable row in the display list.
@@ -83,10 +84,10 @@ func (m *appModel) inCurrentProject(s index.SessionRow) bool {
 // worktrees, or outside a repository the launch directory's contents.
 func (m *appModel) inCurrentDir(cwd string) bool {
 	root := m.currentProjectRoot()
-	if m.launch.repo != "" {
-		return m.inRepo(cwd, m.launch.repo, root)
+	if m.launch.Repo != "" {
+		return m.inRepo(cwd, m.launch.Repo, root)
 	}
-	if m.paths[cwd].missing {
+	if m.paths[cwd].Missing {
 		return cwd == root
 	}
 	return m.underDir(cwd, root)
@@ -102,9 +103,9 @@ func (m *appModel) currentProjectRoot() string {
 	m.projectRootSet = true
 	m.projectRoot = m.launchDir
 	if m.launchDir != "" {
-		m.launch = resolvePath(m.launchDir, m.realHome)
-		if m.launch.repo != "" {
-			m.projectRoot = m.launch.top
+		m.launch = project.Resolve(m.launchDir, m.realHome)
+		if m.launch.Repo != "" {
+			m.projectRoot = m.launch.Top
 			m.indexRepositories()
 		}
 	}
@@ -225,7 +226,7 @@ func (m *appModel) currentProjectAvailable() bool {
 	if m.launchDir == "" {
 		return false
 	}
-	if m.currentProjectRoot() != m.launchDir || m.launch.repo != "" {
+	if m.currentProjectRoot() != m.launchDir || m.launch.Repo != "" {
 		return true // inside a Git repository
 	}
 	for _, s := range m.sessions {

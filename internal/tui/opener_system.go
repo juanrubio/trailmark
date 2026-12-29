@@ -17,6 +17,7 @@ import (
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/continuation"
 	"github.com/juanrubio/trailmark/internal/launch"
+	"github.com/juanrubio/trailmark/internal/project"
 	"github.com/juanrubio/trailmark/internal/tmux"
 )
 
@@ -98,7 +99,7 @@ func (o *systemOpener) look(ctx context.Context, r openRequest) (openCheck, tmux
 		var sessions []tmux.Session
 		if sessions, err = place.Sessions(ctx); err == nil {
 			dir := r.prepared.TargetDir
-			top := resolvePath(dir, o.home).top
+			top := project.Resolve(dir, o.home).Top
 			if top == "" {
 				top = dir
 			}
@@ -320,12 +321,12 @@ func (a *attachCommand) Run() error {
 // outside Git are one folder. A linked worktree is a checkout of its
 // own, and so is a repository inside another.
 func sameProject(a, b, home string) bool {
-	one, two := resolvePath(a, home), resolvePath(b, home)
-	if one.missing || two.missing || (one.top == "") != (two.top == "") {
+	one, two := project.Resolve(a, home), project.Resolve(b, home)
+	if one.Missing || two.Missing || (one.Top == "") != (two.Top == "") {
 		return false
 	}
-	if one.top != "" {
-		a, b = one.top, two.top
+	if one.Top != "" {
+		a, b = one.Top, two.Top
 	}
 	return config.Canonical(a) == config.Canonical(b)
 }

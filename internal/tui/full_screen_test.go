@@ -11,6 +11,7 @@ import (
 
 	"github.com/juanrubio/trailmark/internal/index"
 	"github.com/juanrubio/trailmark/internal/memory"
+	"github.com/juanrubio/trailmark/internal/project"
 )
 
 // shownScreen names what is drawn: "list" and "right" are two panes with that
@@ -175,9 +176,9 @@ func TestFullScreenEndsWhenTheSessionIsNoLongerListed(t *testing.T) {
 			m.project, m.manualProject = "/home/dev/repos", true
 			m.invalidateCards()
 			row, _ := m.selected()
-			m.Update(pathsResolvedMsg{gen: 1, paths: map[string]pathInfo{
-				"/home/dev/repos": {repo: "/home/dev/repos/.git", main: "/home/dev/repos"},
-				row.row.CWD:       {repo: row.row.CWD + "/.git", main: row.row.CWD},
+			m.Update(pathsResolvedMsg{gen: 1, paths: map[string]project.Info{
+				"/home/dev/repos": {Repo: "/home/dev/repos/.git", Main: "/home/dev/repos"},
+				row.row.CWD:       {Repo: row.row.CWD + "/.git", Main: row.row.CWD},
 			}})
 			if now, ok := m.selected(); ok && now.row.SourcePath == row.row.SourcePath {
 				panic("the session is still listed")

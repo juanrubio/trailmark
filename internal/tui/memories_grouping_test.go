@@ -139,7 +139,7 @@ func TestLaterResolutionStillCoversPendingSessions(t *testing.T) {
 	delete(m.paths, f.wt)
 	openMemoriesForTest(t, m)
 	m.Update(overtaken())
-	if info, ok := m.paths[f.wt]; !ok || info.repo == "" {
+	if info, ok := m.paths[f.wt]; !ok || info.Repo == "" {
 		t.Errorf("the parked session's directory was never resolved: %+v", info)
 	}
 }

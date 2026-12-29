@@ -202,7 +202,7 @@ func (m *appModel) groupProjects(uses iter.Seq2[string, time.Time]) []projectGro
 // projectKey names the project of a directory: its repository, or the
 // directory itself. No directory starts with repoScope.
 func (m *appModel) projectKey(cwd string) string {
-	if repo := m.paths[cwd].repo; repo != "" {
+	if repo := m.paths[cwd].Repo; repo != "" {
 		return repoScope + repo
 	}
 	return cwd
@@ -249,12 +249,12 @@ func (m *appModel) projectGroup(key string, dirs []*projectEntry) projectGroup {
 	// unless it would show the same sessions as the repository.
 	seen := map[string]bool{}
 	for _, dir := range dirs {
-		for _, path := range []string{m.paths[dir.path].top, dir.path} {
+		for _, path := range []string{m.paths[dir.path].Top, dir.path} {
 			if seen[path] {
 				continue
 			}
 			seen[path] = true
-			child := m.entry(dirScope+path, m.childName(path, main, m.paths[dir.path].top), path)
+			child := m.entry(dirScope+path, m.childName(path, main, m.paths[dir.path].Top), path)
 			covered := 0
 			for _, other := range dirs {
 				if m.underDir(other.path, path) {
