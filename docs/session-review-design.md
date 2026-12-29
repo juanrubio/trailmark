@@ -1,7 +1,7 @@
 # Design: review your past sessions from Trailmark
 
 **Status: accepted on 2026-12-29 ([#101](https://github.com/juanrubio/trailmark/issues/101)).
-Steps 1 to 3 of section 15 are implemented.**
+All steps of section 15 are implemented; [the guide](session-review.md) says how to use it.**
 Written against version 0.9.0.
 
 ## 1. Intent
