@@ -87,16 +87,6 @@ func TestTranscriptSearchHighlightsWhatMatched(t *testing.T) {
 	assertMarked(t, m)
 }
 
-func TestMarkLinesFollowsWrapping(t *testing.T) {
-	style := testModel(t).styles().match
-	on := style.Render
-	lines := markLines(wrapTranscript("alpha beta\tgamma delta", 11), "alpha "+index.MatchStart+"beta\tgamma"+index.MatchEnd+" delta", style)
-	got := strings.Join(lines, "|")
-	if want := "alpha " + on("beta") + "|" + on("gamma") + " delta"; got != want {
-		t.Errorf("got %q want %q", got, want)
-	}
-}
-
 // Marking tokenizes every loaded message, so drawing and key
 // handling must not wait for it.
 func TestMarkingRunsOutsideTheUpdateLoop(t *testing.T) {

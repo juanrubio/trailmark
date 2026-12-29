@@ -43,6 +43,9 @@ agent logs to be interesting; the tests need neither.
   under configured roots, and the derived on-device SQLite index.
 - `internal/memory/` — discovery and parsing of read-only provider
   memory stores.
+- `internal/markdown/` — lays out Markdown as styled rows that remember
+  their place in the source. It knows nothing of sessions or themes,
+  and may hide only the marks; its fuzz test checks that.
 - `internal/continuation/` — prepares native resume/fork/clean-session
   commands, as text to copy and as arguments to start; it runs nothing.
 - `internal/launch/` — opens a prepared command: the supervisor (a

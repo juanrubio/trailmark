@@ -211,3 +211,26 @@ as separate processes so peak RSS reflects indexing only.
 `-skip-generate` reuses a corpus; `-skip-index` reuses an index for
 warm metrics only. The historical corpus used
 `-sessions 10000 -gib 1.0`.
+
+## Formatting Markdown
+
+Measured 2026-12-29 on the same machine, load average about 3. Opening a transcript of 200 messages and drawing its first screen, with
+synthetic Markdown of every kind, on 8 cores; and moving to another
+session whose overview shows three texts of 20 KB. Before is plain
+text, as in version 0.9.0.
+
+| | Before | Formatted | With 2 cores |
+| --- | --- | --- | --- |
+| 200 KB of text | 13 ms | 38 ms | 58 ms |
+| 1 MB of text | 42 ms | 129 ms | 251 ms |
+| Next session | 8 ms | 24 ms | |
+| A key in an open transcript | 2.3 ms | 2.8 ms | |
+
+Each message is formatted once for each width, and the messages that a
+transcript loads together are formatted in parallel. One message takes
+at most about 0.1 s: a text that would take longer is shown as its
+source.
+
+```bash
+go test ./internal/tui -run XXX -bench 'FirstFrame|OverviewSelection|TranscriptKeypress'
+```

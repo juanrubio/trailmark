@@ -7,6 +7,8 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+
+	"github.com/juanrubio/trailmark/internal/markdown"
 )
 
 func TestVisualFrameDimensions(t *testing.T) {
@@ -175,7 +177,14 @@ func assertFrameGutters(t *testing.T, m *appModel, view string) {
 
 func TestTranscriptWordWrapPreservesParagraphsAndLongTokens(t *testing.T) {
 	text := "    a model would remain readable across word boundaries\n\n    second paragraph"
-	lines := wrapTranscript(text, 26)
+	source := func(text string, w int) []string {
+		var lines []string
+		for _, line := range markdown.Source(text, w).Lines {
+			lines = append(lines, line.Text())
+		}
+		return lines
+	}
+	lines := source(text, 26)
 	for _, line := range lines {
 		if line != "" && !strings.HasPrefix(line, "    ") {
 			t.Fatal("indentation lost")
@@ -191,7 +200,7 @@ func TestTranscriptWordWrapPreservesParagraphsAndLongTokens(t *testing.T) {
 		t.Fatal("paragraph break lost")
 	}
 	token := "/" + strings.Repeat("directory/", 40)
-	if strings.Join(wrapTranscript(token, 24), "") != token {
+	if strings.Join(source(token, 24), "") != token {
 		t.Fatal("long token fallback lost content")
 	}
 	m := testModel(t)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/juanrubio/trailmark/internal/config"
 	"github.com/juanrubio/trailmark/internal/index"
+	"github.com/juanrubio/trailmark/internal/markdown"
 	"github.com/juanrubio/trailmark/internal/memory"
 	"github.com/juanrubio/trailmark/internal/model"
 )
@@ -39,6 +40,8 @@ func TestViewportTranscriptMatchesFullLayout(t *testing.T) {
 		func() { tr.matches, tr.marked = []int{1, 3}, map[int]string{1: marked(1), 3: marked(3)} },
 		func() { tr.marked = map[int]string{1: sanitizeText(msgs[1].Text)} },
 		func() { tr.matches = nil },
+		func() { m.showSource = true },
+		func() { m.showSource = false },
 		func() { m.lightTheme = true },
 		func() { m.noColor = true },
 		func() { m.ascii = true },
@@ -166,19 +169,22 @@ func (m *appModel) fullTranscriptLines(t *transcriptState, w int) ([]string, int
 			continue
 		}
 		lines = append(lines, marker+m.styles().accent.Render(roleLabel(msg))+m.styles().muted.Render(ts))
-		body := wrapTranscript(sanitizeText(msg.Text), w-2)
-		if matchSet[msg.Seq] {
-			if marked, ok := t.marked[msg.Seq]; ok {
-				body = markLines(body, marked, m.styles().match)
-			}
+		text := sanitizeText(msg.Text)
+		body := markdown.Source(text, w-2)
+		if !isTool && !m.showSource {
+			body = markdown.Format(text, markdown.Options{Width: w - 2, Prose: proseWidth, Keep: msg.Role == "user" || m.noColor || m.ascii})
 		}
-		for _, l := range body {
-			lines = append(lines, "  "+l)
+		var marks []markdown.Range
+		if matchSet[msg.Seq] {
+			marks = matchRanges(t.marked[msg.Seq], text)
+		}
+		for _, l := range body.Lines {
+			lines = append(lines, "  "+m.paintLine(l.Mark(marks)))
 		}
 		lines = append(lines, "", m.rule(w))
 	}
 	if len(t.msgs) == 0 {
-		lines = append(lines, "Transcript unavailable.")
+		lines = append(lines, "  Transcript unavailable.")
 	}
 	return lines, cursorLine
 }

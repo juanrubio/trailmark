@@ -369,3 +369,33 @@ stand-ins:
 
 **Not tried:** the real harnesses in every version, tmux versions between
 3.2 and 3.6, and macOS by hand (its tests run in CI).
+
+## Formatted text (2026-12-29)
+
+What must not go wrong is that formatting hides something that was
+said. A property test compares what is on screen with the source, for
+ordinary, odd and random texts at several widths: without marks, only
+the marks may be missing; with marks kept, nothing. A fuzz test runs the
+same check:
+
+```bash
+go test ./internal/markdown -run XXX -fuzz FuzzNothingIsLost -fuzztime 60s
+```
+
+It was also run over 1,473 public Markdown files (the documentation of
+Go modules): all were formatted and none lost text. The renderer's code
+was then broken in small ways, one at a time, to find what the tests did
+not notice, and tests were added for that.
+
+Texts that make the parser slow, such as 32 KB of `[a](`, must be shown
+as their source in under 0.1 s. In the TUI, no line may be wider than
+its pane from 24 to 240 columns, in every theme, light and dark, without
+color and in ASCII.
+
+The built program was looked at in a terminal emulator (VHS, 1500×1100
+pixels) with fictional sessions, in dark, light and without color: the
+overview with a heading, lists, a table, code and a quote; find in it;
+its source; a transcript; and a memory. This showed that a highlighted
+phrase without color had gaps at its spaces, which is fixed.
+
+**Not tried:** other terminals by hand, among them those that open links.

@@ -356,6 +356,10 @@ func (m *appModel) onListKey(s string) (tea.Model, tea.Cmd) {
 			m.clampSelection()
 			m.refreshDetail()
 		}
+	case "v":
+		if m.isWide() { // the overview is beside the list
+			m.toggleSource()
+		}
 	case "R":
 		return m, m.refresh()
 	case "?":
@@ -445,6 +449,8 @@ func (m *appModel) onOverviewKey(s string) (tea.Model, tea.Cmd) {
 		m.overviewFind.draft = m.overviewFind.query
 	case "[", "]":
 		m.stepOverviewFind(s == "]")
+	case "v":
+		m.toggleSource()
 	case "T":
 		if c, ok := m.selected(); ok {
 			atSeq := 0

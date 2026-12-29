@@ -101,7 +101,7 @@ func (m *appModel) memFooter(w int) string {
 		lines = append(lines, m.styles().path.Render("Search content: "+st.searchQuery+"_  (")+m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel")+m.styles().path.Render(")"))
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", "Source", "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", "Back")...)
+	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", switchLabel(st.raw), "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", "Back")...)
 	return m.rule(w) + "\n" + m.footerLines(lines, w)
 }
 

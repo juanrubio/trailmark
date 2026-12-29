@@ -15,10 +15,9 @@ Decisions taken where this plan left questions open:
   `autoMemoryDirectory` setting (only that key is read). Extra locations
   use a separate `memory_roots` configuration key, managed in Settings as
   well; derived roots are listed but not removable.
-- Rendered Markdown uses Glamour (`charm.land/glamour/v2`, the
-  lipgloss-v2-native major of the `github.com/charmbracelet/glamour`
-  library; the v0/v1 line does not compile against this repository's
-  Bubble Tea v2 dependency stack). `v` toggles rendered/raw.
+- Rendered Markdown first used Glamour. Since issue #99 it uses
+  Trailmark's own renderer (`internal/markdown`), which it shares with
+  the overview and the transcript. `v` toggles formatted/raw.
 - `m` toggles between Sessions and Memories; refresh is explicit only
   (`R`); the default categories are notes and consolidated sections.
 - A project is never guessed: entries without reliable evidence are
