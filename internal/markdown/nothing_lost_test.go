@@ -144,6 +144,10 @@ func slowTexts(n int) map[string]string {
 		"long table":      strings.Repeat("|a", 400) + "\n" + strings.Repeat("|-", 400) + "\n" + strings.Repeat("a\n", n/2),
 		"many columns":    strings.Repeat("|a", n/4) + "\n" + strings.Repeat("|-", n/4),
 	}
+	for _, p := range [][2]string{{"*a ", " a*"}, {"*a **", "** b*"}, {"~~a ", " a~~"}, {"_a ", " a_"}, {"*[a", "](b)*"}} {
+		k := n / len(p[0]+p[1])
+		texts[fmt.Sprintf("nested %q", p[0])] = strings.Repeat(p[0], k) + "x" + strings.Repeat(p[1], k)
+	}
 	for _, p := range []string{
 		"[a](", "![a](b", "*a_ ", "*a**a ", "~a~~b ", "[", "[]", "[a]", "[a", "[a][b]", "[a]: b\n", "[a]: <b\n", "**a *b ",
 		"<a ", "<", "<!--", "<?", "`a``", "> ", ">", "- ", "+ - ", "1. ", "- a\n", "&", "&amp;", "\\", "a|", "|", "http://a.b(", "a@", "a", "a ", "日", "\t", "\n",
@@ -175,6 +179,29 @@ func TestSlowTextsAreCutShort(t *testing.T) {
 				if best > limit {
 					t.Errorf("%s, %d bytes, keep %v: %v", name, n, keep, best.Round(time.Millisecond))
 				}
+			}
+		}
+	}
+}
+
+// Ordinary texts are formatted also when they are long.
+func TestOrdinaryLongTextsAreFormatted(t *testing.T) {
+	for name, line := range map[string]string{
+		"log":   "2026-12-29 ERROR [worker] request_id=abc_def_12 failed: see (stack) for details\n",
+		"words": "ok\n",
+		"prose": "The worker **retries** each `upload` and *records* the [result](https://example.com/a_b).\n",
+		"json":  "{\"a_b\": [1, 2, \"x\"], \"c\": null}\n",
+		"quote": "> a line that was quoted\n",
+		"list":  "- a point with `code` in it\n",
+		"table": "|c|d|\n",
+	} {
+		src := strings.Repeat(line, 100_000/len(line))
+		if name == "table" {
+			src = "|a|b|\n|-|-|\n" + src[:50_000]
+		}
+		for _, keep := range []bool{false, true} {
+			if l := Format(src, Options{Width: 80, Keep: keep}); l.Reason != Formatted {
+				t.Errorf("%s, keep %v: reason %d", name, keep, l.Reason)
 			}
 		}
 	}

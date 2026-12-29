@@ -224,7 +224,7 @@ text, as in version 0.9.0.
 | 200 KB of text | 13 ms | 38 ms | 58 ms |
 | 1 MB of text | 42 ms | 129 ms | 251 ms |
 | Next session | 8 ms | 24 ms | |
-| A key in an open transcript | 2.3 ms | 2.8 ms | |
+| A key in an open transcript | 2.3 ms | 2.5 ms | |
 
 Each message is formatted once for each width, and the messages that a
 transcript loads together are formatted in parallel. One message takes

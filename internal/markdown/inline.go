@@ -81,6 +81,11 @@ func (in *inliner) node(n ast.Node, style Style, url string) {
 	switch n := n.(type) {
 	case *ast.Text:
 		in.text(n.Segment.Start, n.Segment.Stop, style, url)
+		if end := n.Segment.Stop; n.HardLineBreak() && end < len(in.src) && in.src[end] == '\\' {
+			// This mark is shown: it is often the end of a path or of a
+			// line of a command.
+			in.raw(end, end+1, style, url)
+		}
 		if n.HardLineBreak() || n.SoftLineBreak() {
 			in.breakLine(n.Segment.Stop, style, in.join && !n.HardLineBreak())
 		}
@@ -118,7 +123,11 @@ func (in *inliner) node(n ast.Node, style Style, url string) {
 		if at < 0 || !bytes.HasPrefix(in.d.src[at:], label) {
 			at++
 		}
-		in.raw(at, at+len(label), style|Link, address(n.URL(in.d.src)))
+		end := at + len(label)
+		in.raw(at, end, style|Link, address(n.URL(in.d.src)))
+		if at > 0 && in.src[at-1] == '<' && end < len(in.src) && in.src[end] == '>' {
+			*in.excused = append(*in.excused, Range{at - 1, at}, Range{end, end + 1})
+		}
 	case *ast.RawHTML:
 		for i := range n.Segments.Len() {
 			in.written(n.Segments.At(i).Start, n.Segments.At(i).Stop, style)

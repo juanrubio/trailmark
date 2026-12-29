@@ -87,8 +87,8 @@ func TestMemoriesNoteKeepsItsMarksWithoutColor(t *testing.T) {
 
 func TestMemoriesSaysWhyANoteIsNotFormatted(t *testing.T) {
 	for want, text := range map[string]string{
-		"larger than 256 KiB": "Some **strong** words.\n" + strings.Repeat("filler line\n", 30000),
-		"take too long":       "Some **strong** words.\n\n" + strings.Repeat("[a](", 8000),
+		"Not formatted: too large": "Some **strong** words.\n" + strings.Repeat("filler line\n", 30000),
+		"Not formatted: too slow":  "Some **strong** words.\n\n" + strings.Repeat("[a](", 8000),
 	} {
 		m, _ := withMemory(t, text)
 		view := strings.Join(strings.Fields(viewText(m)), " ")

@@ -52,6 +52,13 @@ func (h *hider) table(n *extast.Table) {
 		h.plain(segs, h.full())
 		return
 	}
+	for _, seg := range segs {
+		for i := seg.Start; i < seg.Stop; i++ {
+			if h.src[i] == '|' {
+				h.excused = append(h.excused, Range{i, i + 1})
+			}
+		}
+	}
 	for i, row := range rows {
 		h.tableRow(row, widths, n.Alignments)
 		if i == 0 {

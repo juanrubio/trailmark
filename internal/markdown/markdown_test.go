@@ -36,10 +36,13 @@ func TestMarksHidden(t *testing.T) {
 		{"bullets", "- a\n- b\n  - c\n* d", lines("• a", "• b", "  • c", "• d")},
 		{"loose list", "- a\n\n- b", lines("• a", "", "• b")},
 		{"numbers", "9. a\n10. b", lines(" 9. a", "10. b")},
-		{"numbers from a hundred", "100. a\n7. b", lines("100. a", "101. b")},
+		{"numbers from a hundred", "100. a\n7. b", lines("100. a", "  7. b")},
 		{"tabs around cells", "|\ta\t|b|\n|-|-|\n|c|\td|", lines("a │ b", "──┼──", "c │ d")},
 		{"numbers of one digit", "8. a\n9. b", lines("8. a", "9. b")},
-		{"numbers as shown elsewhere", "1. a\n1. b\n1. c", lines("1. a", "2. b", "3. c")},
+		{"numbers as written", "2. a\n5. b\n9. c", lines("2. a", "5. b", "9. c")},
+		{"numbers with zeros", "01) a\n02) b", lines("01) a", "02) b")},
+		{"one number again", "7. a\n\ntext\n\n7. b", lines("7. a", "", "text", "", "7. b")},
+		{"the same number for all", "1. a\n1. b\n1. c", lines("1. a", "2. b", "3. c")},
 		{"tasks", "- [ ] a\n- [x] b", lines("[ ] a", "[x] b")},
 		{"task with a tab", "- [\t] a", "[ ] a"},
 		{"quote", "> a\n> b\n\nc", lines("│ a", "│ b", "", "c")},
@@ -52,7 +55,9 @@ func TestMarksHidden(t *testing.T) {
 		{"references", "a &amp; b &lt;c&gt; &copy; &nosuch; &#65;&#x42;&#X43;", "a & b <c> © &nosuch; ABC"},
 		{"unsafe references stay", "&#27;[31m &#x9b; &#8206;a &#0;", "&#27;[31m &#x9b; &#8206;a &#0;"},
 		{"html", "a <b>c</b>\n\n<div>\nx\n</div>", lines("a <b>c</b>", "", "<div>", "x", "</div>")},
-		{"hard break", "a  \nb\\\nc", lines("a", "b", "c")},
+		{"hard break", "a  \nb\\\nc", lines("a", "b\\", "c")},
+		{"rule in an item", "1. ---\n2. > a", lines("1. ──────────", "2. │ a")},
+		{"empty links", "[a]() [b][] ![](c)", "a [b][] [image] (c)"},
 		{"lines are kept", "a\nb", lines("a", "b")},
 		{"empty", "", ""},
 	} {
@@ -73,6 +78,7 @@ func TestMarksKept(t *testing.T) {
 		{"numbers", "1. a\n1. b", lines("1. a", "1. b")},
 		{"table", "|a|bbb|\n|---|:-:|\n|cccc|d|", lines("| a    | bbb |", "| ---  | :-: |", "| cccc | d   |")},
 		{"table without outer pipes", "a|bbb\n-|-\ncccc|d", lines("a    | bbb", "-    | -", "cccc | d")},
+		{"table with a tab in a cell", "|a|b|\n|-|-|\n|c\td|e|", lines("| a      | b |", "| -      | - |", "| c    d | e |")},
 		{"table with code", "|a|\n|-|\n|`b`|\n|c d|", lines("| a   |", "| -   |", "| `b` |", "| c d |")},
 		{"code", "```go\na\n```", lines("  ```go", "  a", "  ```")},
 		{"code in a quote", "> ```go\n> a\n> ```\n> b", lines(">   ```go", ">   a", ">   ```", "> b")},
@@ -122,11 +128,11 @@ func TestStyles(t *testing.T) {
 
 // The marks have the style of what they mark.
 func TestStylesOfMarks(t *testing.T) {
-	src := "Title\n=====\n\n**a** *b* ~~c~~ ~d~\n\n|head|\n|----|\n|`cell`|\n\n> ```go\n> x\n> ```\n"
+	src := "Title\n=====\n\n## a `name`\n\n### *all*\n\n*p **in** q*\n\n**a** *b* ~~c~~ ~d~\n\n|head|\n|----|\n|`cell`|\n\n> ```go\n> x\n> ```\n"
 	l := Format(src, Options{Width: 80, Keep: true})
 	for text, want := range map[string]Style{
 		"Title": Bold | Accent, "=====": Bold | Accent, "**a**": Bold, "*b*": Italic, "~~c~~": Strike, "~d~": Strike,
-		"head": Bold, "----": Muted, "`cell`": Code, "```go": Block | Muted, "x": Block,
+		"head": Bold, "----": Muted, "`cell`": Code, "`name`": Bold | Accent | Code, "*all*": Bold | Italic, "**in": Italic | Bold, "```go": Block | Muted, "x": Block,
 	} {
 		if got := spanStyle(t, l, text); got != want {
 			t.Errorf("style of %q is %b, want %b", text, got, want)
@@ -149,6 +155,52 @@ func TestRead(t *testing.T) {
 	}
 	if got, want := b.String(), "one twothree (https://a.b), d.\na phrase that wraps\nx\na cell that wraps\ny\nz\n[d]: e"; got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// What was added to a text is found too, if it says something.
+func TestReadIncludesWhatIsAdded(t *testing.T) {
+	for _, c := range []struct{ src, want string }{
+		{"see ![a cat](cat.png) now", "see [image: a cat] (cat.png) now"},
+		{"![](cat.png)", "[image] (cat.png)"},
+		{"1. a\n1. b\n1. ![c](d)", "1. a\n2. b\n3. [image: c] (d)"},
+		{"- a\n- b", "a\nb"},
+		{"> a\n\n---\n\nb", "a\nb"},
+		{"|a ![some longer words](x) b|cc dd ee|\n|-|-|\n|e|f|", "a [image: some longer words] (x) b\ncc dd ee\ne\nf"},
+	} {
+		var got strings.Builder
+		for _, p := range Format(c.src, Options{Width: 32}).Read() {
+			got.WriteString(p.Before + p.Text)
+		}
+		if got.String() != c.want {
+			t.Errorf("%q reads %q, want %q", c.src, got.String(), c.want)
+		}
+	}
+}
+
+// A character that only looks like a mark does not disappear.
+func TestWhatIsNotAMarkIsShown(t *testing.T) {
+	for _, src := range []string{"```!", "```:", "~~~="} {
+		if got := show(Format(src, Options{Width: 80})); got != src {
+			t.Errorf("%q is shown as %q", src, got)
+		}
+	}
+	for _, c := range []struct {
+		src    string
+		hidden string
+		want   bool
+	}{
+		{"a!b", "!", false}, {"![b", "!", true}, {`a\b`, `\`, false}, {`a\*`, `\`, true}, {"a=b", "=", false}, {"a\n==", "==", true},
+		{"a:b", ":", false}, {"a-b", "-", false}, {"- b", "-", true}, {"a+b", "+", false}, {"+ b", "+", true}, {"a#b", "#", false}, {"## b", "##", true},
+		{"b ##", "##", true}, {"a|b", "|", false}, {"a>b", ">", false}, {"> b", ">", true}, {">>b", ">>", true}, {"a<b", "<", false},
+		{"a(b", "(", false}, {"a)b", ")", false}, {"a()b", "()", true}, {"a.b", ".", false},
+	} {
+		at := strings.Index(c.src, c.hidden)
+		h := &hider{d: &document{}, src: c.src, lines: []Line{{Spans: []Span{
+			{Start: 0, End: at}, {Start: at + len(c.hidden), End: len(c.src)}}}}}
+		if got := h.complete(); got != c.want {
+			t.Errorf("%q without %q: complete %v", c.src, c.hidden, got)
+		}
 	}
 }
 
@@ -200,6 +252,7 @@ func TestWrapping(t *testing.T) {
 		{"tabs wider than a row", "```\n\t\t\ta\n```", Options{Width: 8}, lines("  a")},
 		{"prose is narrower than code", "one two three\n\n```\none two three\n```", Options{Width: 20, Prose: 8}, lines("one two", "three", "", "  one two three")},
 		{"prose with marks too", "one two three\n\n```\none two three\n```", Options{Width: 20, Prose: 8, Keep: true}, lines("one two", "three", "", "  ```", "  one two three", "  ```")},
+		{"tabs after a marker", "0)\t\t\tabc", Options{Width: 7, Keep: true}, lines("0)", "abc")},
 		{"characters that stand for others", strings.Repeat("&amp;", 12), Options{Width: 5}, lines("&&&&&", "&&&&&", "&&")},
 		{"accents of their own", "aaae\u0301bbb", Options{Width: 4}, lines("aaae\u0301", "bbb")},
 		{"deep lists", nested(11), Options{Width: 80}, lines(
@@ -338,9 +391,53 @@ func TestSyntaxColors(t *testing.T) {
 		"unknown language": "```nosuch\nfunc\n```",
 		"no language":      "```\nfunc\n```",
 		"large block":      "```go\n" + strings.Repeat("func a() {}\n", 2000) + "```",
+		"many blanks":      "```go\n" + strings.Repeat("func a() {}\n"+strings.Repeat(" ", 100)+"\n", 2) + strings.Repeat("\n", 600) + "```",
+		"long line":        "```go\n" + strings.Repeat("func a() {} ", 300) + "\n```",
 	} {
 		if got := colored(Format(src, Options{Width: 80})); len(got) != 0 {
 			t.Errorf("%s has colors", name)
+		}
+	}
+}
+
+// Names are looked up often: each code block on screen has one.
+func TestLanguagesAreFoundByNameAliasAndExtension(t *testing.T) {
+	for name, want := range map[string]string{
+		"go": "Go", "Go": "Go", "golang": "Go", "py": "Python", "TypeScript": "TypeScript", "tsx": "TypeScript", "mjs": "JavaScript",
+		"yml": "YAML", "sh": "Bash", "c++": "C++", "hpp": "C++", "Makefile": "Makefile", "Dockerfile": "Docker",
+		"nosuch": "", "": "", "a*": "", "*": "", "[": "",
+	} {
+		got := ""
+		if lexer := lexerFor(name); lexer != nil {
+			got = lexer.Config().Name
+		}
+		if got != want {
+			t.Errorf("%q is %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestMarkTakesWholeCharacters(t *testing.T) {
+	src := "xe\u0301y e\u0301\u0301"
+	at := func(s string) Range { i := strings.Index(src, s); return Range{i, i + len(s)} }
+	for _, c := range []struct {
+		matches []Range
+		want    string
+	}{
+		{[]Range{at("xe")}, "xe\u0301"},
+		{[]Range{at("\u0301y")}, "e\u0301y"},
+		{[]Range{at("e"), at("\u0301")}, "e\u0301"},
+		{[]Range{at("y e")}, "y e\u0301\u0301"},
+	} {
+		line := Source(src, 80).Lines[0].Mark(c.matches)
+		var got []string
+		for _, s := range line.Spans {
+			if s.Style&Match != 0 {
+				got = append(got, s.Text)
+			}
+		}
+		if strings.Join(got, "") != c.want || line.Text() != src {
+			t.Errorf("%v marks %q in %q", c.matches, got, line.Text())
 		}
 	}
 }

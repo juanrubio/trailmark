@@ -11,6 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/juanrubio/trailmark/internal/markdown"
 )
 
 type overviewMatchPart struct{ line, start, end int }
@@ -159,23 +161,37 @@ func (m *appModel) highlightOverviewMatches(lines []string, from, to int) {
 	for n, on := range marks {
 		sort.Slice(on, func(i, j int) bool { return on[i].start < on[j].start })
 		line := lines[n]
-		plain := []rune(ansi.Strip(line))
+		plain := ansi.Strip(line)
+		offsets := runeOffsets(plain)
 		var b strings.Builder
-		at, runes := 0, 0 // where the line is copied to, in cells and runes
+		at, done := 0, 0 // where the line is copied to, in cells and bytes
 		for _, mk := range on {
-			start := at + lipgloss.Width(string(plain[runes:mk.start]))
+			from, to := markdown.Whole(plain, offsets[mk.start], offsets[mk.end])
+			if from < done {
+				continue // the same character as the match before
+			}
+			start := at + lipgloss.Width(plain[done:from])
 			codes := match
 			if mk.current {
 				codes = current
 			}
-			text := string(plain[mk.start:mk.end])
+			text := plain[from:to]
 			b.WriteString(ansi.Cut(line, at, start))
 			b.WriteString(codes.on + text + codes.off)
-			at, runes = start+lipgloss.Width(text), mk.end
+			at, done = start+lipgloss.Width(text), to
 		}
 		b.WriteString(ansi.Cut(line, at, lipgloss.Width(line)))
 		lines[n] = b.String()
 	}
+}
+
+// runeOffsets is where each rune of s starts, and where s ends.
+func runeOffsets(s string) []int {
+	offsets := make([]int, 0, len(s)+1)
+	for i := range s {
+		offsets = append(offsets, i)
+	}
+	return append(offsets, len(s))
 }
 
 // findSegment is the part of a block's source shown on one line, in

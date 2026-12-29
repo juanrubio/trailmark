@@ -306,12 +306,12 @@ func (m *appModel) renderOverview(w, h int) string {
 		lines = append(lines, rendered...)
 		blocks = append(blocks, overviewFindBlock{source: ansi.Strip(source), start: start, end: len(lines), prefix: prefix})
 	}
-	// A text of the session, under a heading that also says if it is not
-	// formatted. It is painted once it is known which part is on screen.
-	appendText := func(heading, which int, text string) {
+	// A text of the session. It is painted once it is known which part is
+	// on screen.
+	appendText := func(which int, text string) {
 		t := m.overviewText(which, text, w)
 		if note := notFormatted(t.body); note != "" {
-			lines[heading] += m.styles().muted.Render(note)
+			lines = append(lines, m.styles().muted.Render(truncate(note, w)))
 		}
 		m.overviewPlaced = append(m.overviewPlaced, placedText{t, which, len(lines)})
 		blocks = append(blocks, overviewFindBlock{text: t, start: len(lines), end: len(lines) + len(t.rows)})
@@ -342,7 +342,7 @@ func (m *appModel) renderOverview(w, h int) string {
 	appendBlock(purpose, wrap(purpose, w), 0)
 	lines = append(lines, "", m.styles().muted.Render("Initial request"))
 	if ov != nil && ov.InitialRequest != "" {
-		appendText(len(lines)-1, initialRequest, ov.InitialRequest)
+		appendText(initialRequest, ov.InitialRequest)
 	} else {
 		lines = append(lines, "Initial request unavailable")
 	}
@@ -350,14 +350,14 @@ func (m *appModel) renderOverview(w, h int) string {
 	if ov != nil && (ov.LatestUser != "" || ov.LatestAssistant != "") {
 		if ov.LatestUser != "" {
 			lines = append(lines, m.styles().accent.Render("User"))
-			appendText(len(lines)-1, latestUser, ov.LatestUser)
+			appendText(latestUser, ov.LatestUser)
 		}
 		if ov.LatestAssistant != "" {
 			if ov.LatestUser != "" {
 				lines = append(lines, "")
 			}
 			lines = append(lines, m.styles().gold.Render("Agent reported"))
-			appendText(len(lines)-1, latestReply, ov.LatestAssistant)
+			appendText(latestReply, ov.LatestAssistant)
 		}
 	} else {
 		lines = append(lines, "Latest exchange unavailable")
