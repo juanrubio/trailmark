@@ -32,7 +32,7 @@ func (st *memoriesState) syncSelection() {
 		query = st.committedQuery()
 	}
 	if shown != st.shown {
-		st.detailScroll = 0
+		st.memToTop()
 	}
 	if shown != st.shown || query != st.shownQuery {
 		st.activeLine, st.activeCol, st.revealPending = 0, 0, false
@@ -52,6 +52,8 @@ type memPlace struct {
 	shown                 memShown
 	shownQuery            string
 	scroll                int
+	layout                memLayout // which scroll belongs to
+	fullScreen            bool
 	activeLine, activeCol int
 	matchNotice           string
 }
@@ -61,7 +63,7 @@ type memPlace struct {
 func (st *memoriesState) startEditing(input string) {
 	st.place = memPlace{
 		sel: st.sel, reading: st.detailActive(), shown: st.shown, shownQuery: st.shownQuery,
-		scroll: st.detailScroll, activeLine: st.activeLine, activeCol: st.activeCol,
+		scroll: st.detailScroll, layout: st.layout, fullScreen: st.fullScreen, activeLine: st.activeLine, activeCol: st.activeCol,
 	}
 	if st.notice == st.matchNotice {
 		st.place.matchNotice = st.matchNotice
@@ -84,12 +86,14 @@ func (m *appModel) returnToMemory() {
 		return
 	}
 	st.shown, st.shownQuery = place.shown, place.shownQuery
-	st.detailScroll, st.activeLine, st.activeCol = place.scroll, place.activeLine, place.activeCol
+	st.detailScroll, st.layout = place.scroll, place.layout
+	st.activeLine, st.activeCol = place.activeLine, place.activeCol
 	if st.notice == "" || st.notice == st.matchNotice {
 		st.notice, st.matchNotice = place.matchNotice, place.matchNotice
 	}
 	if place.reading {
-		st.focus, st.detailOpen = memFocusDetail, !m.isWide()
+		st.focus, st.fullScreen = memFocusDetail, place.fullScreen
+		st.detailOpen = st.fullScreen || !m.isWide()
 	}
 }
 

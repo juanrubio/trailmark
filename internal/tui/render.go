@@ -164,7 +164,16 @@ func (m *appModel) renderFooter(w int) string {
 		if find := m.overviewFindFooter(); find != "" {
 			lines = append(lines, m.styles().path.Render(find))
 		}
-		lines = append(lines, m.hintLines(w, "↑↓/jk", "Scroll", "PgUp/PgDown", "Page", "/", "Find", "[ ]", "Matches", "e", "Work", "v", switchLabel(m.showSource), "Esc", "Back", "?", "Help")...)
+		keys := []string{"↑↓/jk", "Scroll", "PgUp/PgDown", "Page"}
+		if _, ok := m.selected(); ok && !m.overviewOpen {
+			keys = append(keys, "Enter", "Full screen")
+		}
+		back := "Back"
+		if m.twoPanesNext() {
+			back = "Two panes"
+		}
+		keys = append(keys, "/", "Find", "[ ]", "Matches", "e", "Work", "v", switchLabel(m.showSource), "Esc", back, "?", "Help")
+		lines = append(lines, m.hintLines(w, keys...)...)
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
 	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Overview", "p", "Project", "w", "When", "h", "Harness", "/", "Filter", "t", "Transcript", "s", "Search", "m", "Memories", "x", "tmux", "?", "Help", "q", "Quit")...)
@@ -289,7 +298,6 @@ func (m *appModel) cardLines(c card, selected bool, w int) []string {
 
 // renderOverview renders the selected-session overview into h lines.
 func (m *appModel) renderOverview(w, h int) string {
-	m.overviewPlaced = nil
 	c, ok := m.selected()
 	if !ok {
 		return ""
@@ -313,7 +321,6 @@ func (m *appModel) renderOverview(w, h int) string {
 		if note := notFormatted(t.body); note != "" {
 			lines = append(lines, m.styles().muted.Render(truncate(note, w)))
 		}
-		m.overviewPlaced = append(m.overviewPlaced, placedText{t, which, len(lines)})
 		blocks = append(blocks, overviewFindBlock{text: t, start: len(lines), end: len(lines) + len(t.rows)})
 		lines = append(lines, t.rows...)
 	}
@@ -399,15 +406,20 @@ func (m *appModel) renderOverview(w, h int) string {
 		actions = []string{m.rule(w), m.styles().accent.Render("[r] Resume  [f] Fork  [n] Clean")}
 	}
 	bodyH := max(1, h-len(actions))
+	m.keepOverviewTop(overviewLayout{path: row.SourcePath, w: w, h: bodyH, source: m.showSource, lines: lines, blocks: blocks})
 	m.overviewViewportHeight = bodyH
 	m.applyOverviewFind(lines, blocks, bodyH)
 	if m.workReveal {
 		m.overviewScroll = workHeading
 		m.workReveal = false
 	}
+	if m.overviewScroll != m.overviewLayout.scroll {
+		m.overviewLayout.top = nil
+	}
 	m.overviewScroll = scrollStart(len(lines), m.overviewScroll, bodyH)
+	m.overviewLayout.scroll = m.overviewScroll
 	from, to := m.overviewScroll, min(len(lines), m.overviewScroll+bodyH)
-	m.paintOverview(lines, from, to)
+	m.paintOverview(lines, blocks, from, to)
 	m.highlightOverviewMatches(lines, from, to)
 	lines = lines[from:]
 	return fitPane(windowLines(lines, 0, bodyH), w, bodyH) + "\n" + strings.Join(actions, "\n")
@@ -419,8 +431,8 @@ func (m *appModel) normalizeOverviewScroll() {
 	w, h, _, _ := m.viewport()
 	bodyH := max(1, h-lipgloss.Height(m.renderHeader(w))-lipgloss.Height(m.renderFooter(w)))
 	if m.isWide() && !m.overviewOpen {
-		listW := max(30, w*45/100)
-		w = w - listW - 5
+		_, overviewW := memSplit(w)
+		w = overviewW - 2
 	}
 	m.renderOverview(w, bodyH)
 }
@@ -469,7 +481,7 @@ func (m *appModel) viewHelp(w, h int) string {
 	lines := []string{
 		m.styles().heading.Render("Keys"), "",
 		"↑↓/jk        Move selection",
-		"Enter        Open or focus the session overview",
+		"Enter        Open the overview or memory; again: full screen (wide only)",
 		"Tab          Switch panes (wide only)",
 		"             or widen an empty / filter",
 		"Esc          Back",

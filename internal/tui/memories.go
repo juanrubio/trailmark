@@ -84,7 +84,8 @@ type memoriesState struct {
 	detailHeight  int // last rendered detail body height
 	listHeight    int // last rendered list body height
 	raw           bool
-	detailOpen    bool // narrow full-width detail
+	detailOpen    bool // the detail is a page of its own
+	fullScreen    bool // it stays one at every width
 	sourcesOpen   bool
 	sourcesScroll int
 	notice        string
@@ -93,6 +94,8 @@ type memoriesState struct {
 	bodies    memCache[*markdown.Layout]
 	rawLines  memCache[[]memLine]
 	bodyStart int // detail line where the body last began
+	bodyEnd   int
+	layout    memLayout // the detail as last drawn
 
 	// Search snippets flattened and cut to snippetWidth, so that a
 	// frame does not redo it for every match.
@@ -128,7 +131,8 @@ func (m *appModel) adoptScope(s memScope) {
 	st := m.mem
 	st.sessionScope, st.harness = s, s.harness
 	m.setMemProject(s.project, s.root)
-	st.sel, st.detailScroll, st.activeLine = 0, 0, 0
+	st.sel, st.activeLine = 0, 0
+	st.memToTop()
 	st.showList()
 	st.recomputeMatches()
 }
@@ -159,6 +163,9 @@ func (m *appModel) regroupMemories(keepID string) {
 	m.mem.recomputeMatches()
 	if !m.mem.selectEntryByID(keepID) {
 		m.mem.clampSel()
+		if m.mem.fullScreen {
+			m.mem.showList()
+		}
 	}
 }
 
@@ -261,6 +268,9 @@ func (m *appModel) onMemoriesLoaded(msg memoriesLoadedMsg) {
 	}
 	if !found {
 		st.sel = oldSel
+		if st.fullScreen {
+			st.showList()
+		}
 		if keepID != "" && len(entries) > 0 {
 			st.notice = memoryGone
 		}
@@ -314,7 +324,7 @@ func (st *memoriesState) detailActive() bool {
 
 // showList makes the list active, in place of an open memory.
 func (st *memoriesState) showList() {
-	st.detailOpen, st.focus = false, memFocusList
+	st.detailOpen, st.fullScreen, st.focus = false, false, memFocusList
 }
 
 func (st *memoriesState) clampSel() {
@@ -414,9 +424,12 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		m.closeMemories()
 	case "esc", "q":
-		if st.detailActive() {
+		switch {
+		case m.memTwoPanesNext():
+			st.detailOpen, st.fullScreen = false, false
+		case st.detailActive():
 			st.showList()
-		} else {
+		default:
 			m.closeMemories()
 		}
 	case "j", "down":
@@ -446,7 +459,7 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			st.moveSel(-max(1, st.listHeight/3))
 		}
 	case "tab", "shift+tab":
-		if m.isWide() {
+		if m.isWide() && !st.detailOpen {
 			if st.focus == memFocusList {
 				st.focus = memFocusDetail
 			} else {
@@ -454,10 +467,12 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "enter":
-		if m.isWide() {
+		_, ok := st.selectedEntry()
+		switch {
+		case m.isWide() && st.focus == memFocusList:
 			st.focus = memFocusDetail
-		} else if _, ok := st.selectedEntry(); ok {
-			st.detailOpen = true
+		case ok && !st.detailOpen:
+			st.detailOpen, st.fullScreen = true, m.isWide()
 			st.focus = memFocusDetail
 		}
 	case "/":
@@ -480,7 +495,7 @@ func (m *appModel) onMemoriesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		st.catIdx = (st.catIdx + 1) % len(memCategorySets)
 		st.afterScopeChange()
 	case "v":
-		m.toggleMemSource()
+		st.raw = !st.raw
 	case "R":
 		st.notice = ""
 		return m, m.loadMemoriesCmd()
@@ -775,8 +790,7 @@ func (m *appModel) followMemRef(e memory.Entry, action memRefAction) {
 		// Trailmark changed the session scope here, not the user:
 		// returning to Memories must find the same entry.
 		st.sessionScope = m.memSessionScope()
-		m.focus = focusList
-		m.overviewOpen = false
+		m.showSessionList()
 		if m.selectSession(target.SourcePath) {
 			m.notice = "Opened the session referenced by this memory."
 		} else {

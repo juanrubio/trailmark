@@ -204,6 +204,7 @@ func (m *appModel) onPathsResolved(msg pathsResolvedMsg) {
 		}
 	}
 	if !found {
+		m.endFullScreen()
 		m.clampSelection()
 	}
 	m.highlightProject(highlighted)

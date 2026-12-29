@@ -70,42 +70,23 @@ func (t *overviewText) findable() (string, []findSegment) {
 	return t.read, t.segments
 }
 
-// placedText is where the overview shows a text.
-type placedText struct {
-	*overviewText
-	which, start int
-}
-
 // paintOverview draws the lines from..to, which until then hold what
 // the texts show without their styles.
-func (m *appModel) paintOverview(lines []string, from, to int) {
-	for _, t := range m.overviewPlaced {
-		for i := max(from, t.start); i < min(to, t.start+len(t.rows)); i++ {
-			lines[i] = m.paintLine(t.body.Row(i - t.start))
+func (m *appModel) paintOverview(lines []string, blocks []overviewFindBlock, from, to int) {
+	for _, b := range blocks {
+		if b.text == nil {
+			continue
+		}
+		for i := max(from, b.start); i < min(to, b.end); i++ {
+			lines[i] = m.paintLine(b.text.body.Row(i - b.start))
 		}
 	}
 }
 
 // toggleSource switches the overview and the transcript between
-// formatted text and its source. The text at the top of the overview
-// stays there.
+// formatted text and its source.
 func (m *appModel) toggleSource() {
 	m.normalizeOverviewScroll()
-	before, top := m.overviewPlaced, m.overviewScroll
 	m.showSource = !m.showSource
 	m.normalizeOverviewScroll()
-	for i := len(before) - 1; i >= 0; i-- {
-		old := before[i]
-		if top < old.start || i >= len(m.overviewPlaced) {
-			continue
-		}
-		t, row := m.overviewPlaced[i], top-old.start
-		if row < len(old.rows) {
-			m.overviewScroll = t.start + t.body.RowAt(old.body.OffsetAt(row))
-		} else { // below the text
-			m.overviewScroll = t.start + len(t.rows) + row - len(old.rows)
-		}
-		m.normalizeOverviewScroll()
-		return
-	}
 }

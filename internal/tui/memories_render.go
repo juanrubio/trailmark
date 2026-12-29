@@ -32,14 +32,14 @@ func (m *appModel) viewMemories(w, h int) string {
 	}
 	var body string
 	switch {
+	case st.detailOpen:
+		body = fitPane(m.memDetail(w, bodyH), w, bodyH)
 	case m.isWide():
 		listW, detailW := memSplit(w)
 		list := fitPane(m.memList(listW-2, bodyH), listW-2, bodyH)
 		detail := fitPane(m.memDetail(detailW-2, bodyH), detailW-2, bodyH)
 		divider := m.styles().rule.Render(strings.TrimSuffix(strings.Repeat(" "+m.verticalRule()+" \n", bodyH), "\n"))
 		body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Padding(0, 1).Render(list), divider, lipgloss.NewStyle().Padding(0, 1).Render(detail))
-	case st.detailOpen:
-		body = fitPane(m.memDetail(w, bodyH), w, bodyH)
 	default:
 		body = fitPane(m.memList(w, bodyH), w, bodyH)
 	}
@@ -78,7 +78,7 @@ func (m *appModel) memHeader(w int) string {
 	if !m.noColor {
 		raised = m.restoreSurface(raised, m.palette().raised)
 	}
-	if m.isWide() {
+	if m.isWide() && !st.detailOpen {
 		return raised + "\n" + m.paneRule(w, "Memories", "Detail", m.memDetailActive())
 	}
 	return raised + "\n" + m.styles().accent.Render(strings.Repeat(m.horizontalRule(), max(0, w)))
@@ -101,7 +101,21 @@ func (m *appModel) memFooter(w int) string {
 		lines = append(lines, m.styles().path.Render("Search content: "+st.searchQuery+"_  (")+m.shortcutHints(" · ", "Enter", "search", "Esc", "cancel")+m.styles().path.Render(")"))
 		return m.rule(w) + "\n" + m.footerLines(lines, w)
 	}
-	lines = append(lines, m.hintLines(w, "↑↓/jk", "Select", "Enter", "Open", "Tab", "Focus", "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", switchLabel(st.raw), "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", "Back")...)
+	keys := []string{"↑↓/jk", "Select", "Enter", "Open"}
+	if st.detailActive() {
+		keys = []string{"↑↓/jk", "Scroll"}
+		if _, ok := st.selectedEntry(); ok && !st.detailOpen {
+			keys = append(keys, "Enter", "Full screen")
+		}
+	}
+	if !st.detailOpen {
+		keys = append(keys, "Tab", "Focus")
+	}
+	back := "Back"
+	if m.memTwoPanesNext() {
+		back = "Two panes"
+	}
+	lines = append(lines, m.hintLines(w, append(keys, "/", "Filter", "s", "Search", "n/N", "Matches", "h", "Harness", "p", "Project", "a", "Categories", "v", switchLabel(st.raw), "o", "Open reference", "c", "Copy", "i", "Sources", "R", "Refresh", "?", "Help", "m", "Sessions", "Esc", back)...)...)
 	return m.rule(w) + "\n" + m.footerLines(lines, w)
 }
 
@@ -277,6 +291,8 @@ type memLine struct {
 	text string
 	part string // raw mode: the source text within text
 	src  int
+	item int              // outside the text: which text of the details this is part of
+	at   int              // and where in it, roughly, in runes
 	body *markdown.Layout // formatted text: the line is a row of this
 	row  int
 }
@@ -294,6 +310,7 @@ func (m *appModel) memDetail(w, h int) string {
 		return ""
 	}
 	lines := m.memDetailLines(e, w)
+	st.keepMemTop(memLayout{shown: shownFrom(e), w: w, h: h, raw: st.raw, lines: lines, bodyStart: st.bodyStart, bodyEnd: st.bodyEnd}, e)
 	// Reveal the active match once per navigation, then clamp
 	// scrolling the same way the overview does. Manual scrolling
 	// after the reveal must not snap back to the match.
@@ -306,7 +323,11 @@ func (m *appModel) memDetail(w, h int) string {
 		}
 		st.revealPending = false
 	}
+	if st.detailScroll != st.layout.scroll {
+		st.layout.top = nil
+	}
 	st.detailScroll = scrollStart(len(lines), st.detailScroll, h)
+	st.layout.scroll = st.detailScroll
 	var texts []string
 	for _, l := range lines[st.detailScroll:min(len(lines), st.detailScroll+h)] {
 		texts = append(texts, m.paintMemLine(l))
@@ -317,19 +338,22 @@ func (m *appModel) memDetail(w, h int) string {
 func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 	st := m.mem
 	var lines []memLine
-	add := func(text string) { lines = append(lines, memLine{text: text}) }
-	addWrapped := func(text string) {
-		for _, l := range wrap(oneLine(text), w) {
-			add(l)
+	item := 0
+	addRows := func(rows []string) {
+		item++
+		at := 0
+		for _, row := range rows {
+			lines = append(lines, memLine{text: row, item: item, at: at})
+			at += utf8.RuneCountInString(ansi.Strip(row)) + 1
 		}
 	}
+	add := func(text string) { addRows([]string{text}) }
+	addWrapped := func(text string) { addRows(wrap(oneLine(text), w)) }
 	title := oneLine(e.Title)
 	if title == "" {
 		title = "(untitled)"
 	}
-	for _, l := range strings.Split(m.styles().purpose.Render(strings.Join(wrap(title, w), "\n")), "\n") {
-		add(l)
-	}
+	addRows(strings.Split(m.styles().purpose.Render(strings.Join(wrap(title, w), "\n")), "\n"))
 	addWrapped(providerLabel(e.Provider) + " · " + memCategoryLabel(e.Category) + " · " + memEntryProjectShort(e))
 	add("")
 	project := "Project: "
@@ -384,21 +408,22 @@ func (m *appModel) memDetailLines(e memory.Entry, w int) []memLine {
 		if doc.StatusDetail != "" {
 			status += " " + doc.StatusDetail
 		}
-		for _, l := range wrap(m.styles().gold.Render(oneLine(status)), w) {
-			add(l)
-		}
+		addRows(wrap(m.styles().gold.Render(oneLine(status)), w))
 	}
 	add("")
 	add(m.rule(w))
+	var label []string
 	for _, l := range wrap(m.memModeLabel(e, w), w) {
-		add(m.styles().muted.Render(l))
+		label = append(label, m.styles().muted.Render(l))
 	}
+	addRows(label)
 	st.bodyStart = len(lines)
 	if st.raw {
 		lines = append(lines, m.memRawLines(e, w)...)
 	} else {
 		lines = append(lines, m.memBodyLines(e, w)...)
 	}
+	st.bodyEnd = len(lines)
 	add("")
 	add(m.styles().muted.Render("References"))
 	refs := memReferenceLines(e)

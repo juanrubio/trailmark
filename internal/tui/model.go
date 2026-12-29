@@ -161,7 +161,8 @@ type appModel struct {
 	focus                  focusPane
 	workReveal             bool
 	workExpanded           bool
-	overviewOpen           bool // narrow full-width overview
+	overviewOpen           bool // the overview is a page of its own
+	fullScreen             bool // it stays one at every width
 	quitSelected           bool // Cancel is the default choice
 	helpScroll             int
 	overlay                overlayKind
@@ -175,7 +176,7 @@ type appModel struct {
 	overviewScroll         int
 	showSource             bool // messages are shown as written, not formatted
 	overviewTexts          [overviewTextCount]*overviewText
-	overviewPlaced         []placedText // as last drawn, from the top
+	overviewLayout         overviewLayout // as last drawn
 	returnTo               *overviewPlace
 	notice                 string
 	failedRoots            []string
