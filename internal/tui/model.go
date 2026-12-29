@@ -61,6 +61,7 @@ type scanDoneMsg struct {
 	sessions    []index.SessionRow
 	failedRoots []string
 	err         error
+	saved       []reviewSaved // reviews finished right after the scan
 }
 
 // overviewFunc loads detail for one session by source path.
@@ -88,6 +89,7 @@ type dataDeps struct {
 	loadMemories   func(ctx context.Context, sessions []index.SessionRow, cfg *config.Config) (*memory.Catalog, error)
 	copier         clipboard.Copier
 	opener         opener // nil when only copying is possible
+	reviews        reviewer
 	settings       settingsStore
 	rescan         func(ctx context.Context) ([]index.SessionRow, []string, error)
 }
@@ -194,6 +196,8 @@ type appModel struct {
 	copyReturn  string // "menu", "transcript", "search" or "memories"
 	sheetScroll int
 	opening     sheetOpening
+	review      *reviewSheet // nil unless the sheet starts a review
+	reviewSeq   int
 	returning   returningState
 	tmux        *tmuxScreen // nil unless it is open
 	tmuxSeq     int

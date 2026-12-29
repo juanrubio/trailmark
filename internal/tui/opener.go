@@ -38,8 +38,9 @@ const (
 type openRequest struct {
 	prepared      continuation.Prepared
 	store         string
-	anyway        bool // even if the conversation is already open
-	width, height int  // of the terminal
+	anyway        bool         // even if the conversation is already open
+	width, height int          // of the terminal
+	before        func() error // makes what the command needs, or nil
 }
 
 // openCheck is what the sheet shows about opening.

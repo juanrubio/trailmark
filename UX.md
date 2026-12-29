@@ -233,6 +233,37 @@ For unsupported forks, keep the choice visible but label it unavailable with the
 
 Selected-context copying is available as a separate supporting action. It includes provider, session identity, and passage provenance and shows what will be copied. Copied context and memory text has terminal control and escape sequences removed, keeping newlines and tabs, so the preview and the clipboard agree. A directory path is copied exactly; one containing control or bidirectional characters is not copied, and the menu says why. A clean-session action does not insert that content automatically.
 
+### Reviewing past sessions
+
+`b` in the list or the overview opens a sheet for the project of the selected session. Its command starts a **new** conversation in which the user's own agent reads what past sessions of that project hold, of all harnesses, and lists findings. The [design](docs/session-review-design.md) has the reasons.
+
+```
+ Review past sessions
+
+ Project: lantern
+ Last review: 2 Dec 2026, 5 findings
+ New: 4 sessions, about 35,000 tokens (Claude Code 3 · Codex 1)
+
+ Agent: Codex   Tab Antigravity · Claude Code
+
+ Command
+ cd -- /home/user/work/lantern && codex 'Do the Trailmark review in …'
+
+ What happens
+ Your agent reads the new sessions of all harnesses with their outputs, and
+ 5 earlier findings. It checks what it finds against this project, and shows
+ at most 12 findings. What it reads goes to the provider of Codex.
+```
+
+- The logs are read again first. Meanwhile the sheet shows **Reading the logs…** and only Esc works; an earlier press of another key is not kept. The result is also applied to the list, as after any scan. Closing the sheet ends the counting, not the scan.
+- The sheet says how much will be read, how much is left for the next review, what may be missing and why, which sessions are not included because their folder no longer exists, and which earlier reviews are not finished. None of these stops a review.
+- **Tab** and **Shift-Tab** change the agent, but not while a command is being copied or opened. Only harnesses on the PATH are offered: first the one of the last review of the project, otherwise the one of the selected session. The user's `agent_options` are not used, and the sheet says so if there are any.
+- **Enter**, `o`, `c` and Esc do what they do on the other sheets. The folder that the agent reads is written on Enter, `o` or `c`, and not before. If the sessions have changed since they were counted, they are counted again, and the sheet waits for another press.
+- With nothing new, the sheet says so and offers `a`, which reads everything again.
+- When no review can be offered, the sheet gives the reason: no harness, no usable project folder, the cache being cleared, or a place for the reviews that is inside the project.
+
+When the agent ends, Trailmark scans, and then saves the review if the agent finished it: **The review of lantern is saved, with 5 findings. Press b to see where.** Otherwise it says that the review is not finished, and that its conversation can be resumed. It says nothing about a review whose agent still runs when another one ends. Finished reviews are also saved whenever the sheet opens for the project, as a review can be started from a copied command, or its agent can stay open. The end of the sheet names the file with the last findings.
+
 ## 6. Navigation and keyboard contract
 
 Show only relevant keys in each view, with full help available through `?`. Key hints wrap onto as many lines as the width needs, breaking only between hints; from 80 columns every hint of a view is visible. In smaller terminals the footer limit drops middle lines and keeps the last, and `?` lists every key. Text inputs own printable keys while focused, so typing `q`, `r`, or `n` cannot quit or trigger actions. Pasting inserts into the focused input as a single line: leading and trailing line breaks are dropped, other line breaks and tabs become spaces and control characters are removed. A paste with no focused input is ignored.
@@ -254,6 +285,7 @@ Show only relevant keys in each view, with full help available through `?`. Key 
 | `m` | Open Memories (read-only provider memory stores). | In Memories: back to sessions. |
 | `x` | tmux sessions: what runs in each window, and attach. | Not available; return to the overview. |
 | `r` / `f` / `n` | Open the sheet for resume / fork / clean session. | No continuation shortcuts while reading; return to overview. |
+| `b` | Open the sheet that reviews the past sessions of the project. | Not available; return to the overview. |
 | `]` / `[` | Focused overview: next / previous local match. | Next / previous match. |
 | `c` | Copy menu: directory or available context. | Copy selected message/exchange with provenance. |
 | `v` | Focused overview, or the list with the overview beside it: switch between formatted text and its source. | Transcript: the same switch. In Memories: a switch of its own. |

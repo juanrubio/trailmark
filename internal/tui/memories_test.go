@@ -624,7 +624,7 @@ func TestMemoriesHelpReachable(t *testing.T) {
 		t.Fatal("? must open help from Memories")
 	}
 	// Help body itself (not the height-truncated frame) lists the keys.
-	if help := m.viewHelp(80, 40); !strings.Contains(help, "Memories:") || !strings.Contains(help, "Refresh memories") {
+	if help := m.viewHelp(80, 60); !strings.Contains(help, "Memories:") || !strings.Contains(help, "Refresh memories") {
 		t.Error("help must include the Memories section")
 	}
 	send(m, "esc")

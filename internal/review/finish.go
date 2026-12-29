@@ -30,9 +30,10 @@ type Result struct {
 
 // Finish saves the findings of a review whose agent set it to finished,
 // remembers what was read, and deletes its folder. It returns ErrOpen
-// if the review is not finished. Doing it twice changes nothing. A
+// if the review is not finished. While running says that an agent still
+// uses the folder, it stays, and findings that change are saved again. A
 // result with an error is saved, but its folder is still there.
-func (s Store) Finish(ctx context.Context, ix *index.Index, p Project, review string, now time.Time) (Result, error) {
+func (s Store) Finish(ctx context.Context, ix *index.Index, p Project, review string, now time.Time, running func(folder string) bool) (Result, error) {
 	if !validReview(review) {
 		return Result{}, fmt.Errorf("%q is not a review", review)
 	}
@@ -48,11 +49,14 @@ func (s Store) Finish(ctx context.Context, ix *index.Index, p Project, review st
 	if err != nil {
 		return Result{}, err
 	}
-	file := filepath.Join(s.projectDir(p.Key), r.Created.Format(time.DateOnly)+"-"+review+".md")
-	if r.Finished != nil {
-		return Result{File: file, Findings: len(r.Findings), NotFound: r.NotFound, Unread: r.Unread}, os.RemoveAll(s.folder(review))
-	}
 	text, ended, err := readOwn(filepath.Join(s.folder(review), "findings.md"), findingsLimit)
+	var f findings
+	if err == nil {
+		f = parseFindings(clean(string(text)))
+	}
+	if r.Finished != nil && (err != nil || !f.finished || ended.Equal(r.Ended)) {
+		return s.result(p, r), s.leave(review, running)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, err := os.Stat(s.folder(review)); err != nil {
 			return Result{}, err
@@ -62,7 +66,6 @@ func (s Store) Finish(ctx context.Context, ix *index.Index, p Project, review st
 	if err != nil {
 		return Result{}, err
 	}
-	f := parseFindings(clean(string(text)))
 	if !f.finished {
 		return Result{}, ErrOpen
 	}
@@ -75,6 +78,7 @@ func (s Store) Finish(ctx context.Context, ix *index.Index, p Project, review st
 	if r.NotFound, err = f.check(ctx, ix, r); err != nil {
 		return Result{}, err
 	}
+	file := s.findingsFile(p, r)
 	if err := replaceFile(file, []byte(r.header()+strings.Join(f.lines, "\n"))); err != nil {
 		return Result{}, err
 	}
@@ -91,20 +95,55 @@ func (s Store) Finish(ctx context.Context, ix *index.Index, p Project, review st
 	if r.All && r.Created.After(marks.Again) {
 		marks.Again = r.Created
 	}
-	marks.Last = &Last{Date: now, Agent: r.Agent, Findings: len(f.list)}
+	// Another review can have ended since this one was saved first.
+	if r.Finished == nil || marks.Last == nil || marks.Last.File == filepath.Base(file) {
+		marks.Last = &Last{Date: now, Agent: r.Agent, Findings: len(f.list), File: filepath.Base(file)}
+	}
 	if err := writeJSON(filepath.Join(s.projectDir(p.Key), "marks.json"), marks); err != nil {
 		return Result{}, err
 	}
-	r.Finished, r.Findings, r.Unread = &now, f.list, unread
+	r.Finished, r.Ended, r.Findings, r.Unread = &now, ended, f.list, unread
 	if err := s.writeRecord(p.Key, r); err != nil {
 		return Result{}, err
 	}
-	return Result{File: file, Findings: len(f.list), NotFound: r.NotFound, Unread: unread}, os.RemoveAll(s.folder(review))
+	return s.result(p, r), s.leave(review, running)
+}
+
+func (s Store) findingsFile(p Project, r record) string {
+	return filepath.Join(s.projectDir(p.Key), r.Created.Format(time.DateOnly)+"-"+r.Review+".md")
+}
+
+func (s Store) result(p Project, r record) Result {
+	return Result{File: s.findingsFile(p, r), Findings: len(r.Findings), NotFound: r.NotFound, Unread: r.Unread}
+}
+
+// Result returns what a review left, or ErrOpen if it is not finished.
+func (s Store) Result(p Project, folder string) (Result, error) {
+	r, err := s.readRecord(p.Key, filepath.Base(folder))
+	if err != nil {
+		return Result{}, err
+	}
+	if r.Finished == nil {
+		return Result{}, ErrOpen
+	}
+	return s.result(p, r), nil
+}
+
+// leave deletes the folder of a review that is saved, unless its agent
+// still runs.
+func (s Store) leave(review string, running func(folder string) bool) error {
+	if running != nil && running(s.folder(review)) {
+		return nil
+	}
+	if err := os.RemoveAll(s.folder(review)); err != nil {
+		return fmt.Errorf("its folder could not be deleted: %w", err)
+	}
+	return nil
 }
 
 // FinishAll finishes the reviews of a project that are ready for it, the
 // oldest first.
-func (s Store) FinishAll(ctx context.Context, ix *index.Index, p Project, now time.Time) ([]Result, error) {
+func (s Store) FinishAll(ctx context.Context, ix *index.Index, p Project, now time.Time, running func(folder string) bool) ([]Result, error) {
 	records, err := s.records(p.Key)
 	if err != nil {
 		return nil, err
@@ -116,7 +155,7 @@ func (s Store) FinishAll(ctx context.Context, ix *index.Index, p Project, now ti
 		if _, err := os.Stat(s.folder(name)); err != nil {
 			continue
 		}
-		result, err := s.Finish(ctx, ix, p, name, now)
+		result, err := s.Finish(ctx, ix, p, name, now, running)
 		if result.File != "" && records[name].Finished == nil {
 			results = append(results, result)
 		}
@@ -316,10 +355,16 @@ func (m *marks) add(new []mark) {
 	}
 }
 
-// ready reports whether the findings in a folder wait to be saved. Some
+// ready reports whether the findings of a review wait to be saved. Some
 // that cannot be read can be finished too.
-func ready(folder string) bool {
-	text, _, err := readOwn(filepath.Join(folder, "findings.md"), findingsLimit)
+func (s Store) ready(review string) bool {
+	projects, _ := os.ReadDir(filepath.Join(s.Dir, "projects"))
+	for _, p := range projects {
+		if r, err := s.readRecord(p.Name(), review); err == nil && r.Finished != nil {
+			return false
+		}
+	}
+	text, _, err := readOwn(filepath.Join(s.folder(review), "findings.md"), findingsLimit)
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}
@@ -341,7 +386,7 @@ func (s Store) Prune(now time.Time, running func(folder string) bool) error {
 		folder, limit := s.folder(e.Name()), keepOpen
 		if name, half := strings.CutPrefix(e.Name(), halfWritten); half {
 			limit = 24 * time.Hour
-		} else if !validReview(name) || running != nil && running(folder) || ready(folder) {
+		} else if !validReview(name) || running != nil && running(folder) || s.ready(name) {
 			continue
 		}
 		changed, err := lastChange(folder)

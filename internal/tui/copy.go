@@ -16,6 +16,10 @@ type pendingCopy struct {
 	text    string
 	current func() bool // the item it was started from is still shown
 	done    func(state string)
+	// before makes what the text needs, or is nil. If it fails, nothing
+	// is copied, and failed says so.
+	before func() error
+	failed func(err error) tea.Cmd
 }
 
 // Outcomes of a copy. "sent" means only that the text was written to
@@ -69,9 +73,10 @@ func selectableState(state string) bool {
 }
 
 type copyDoneMsg struct {
-	seq  int
-	copy pendingCopy
-	err  error
+	seq    int
+	copy   pendingCopy
+	before error // of the copy's before
+	err    error
 }
 
 // startCopy runs the clipboard helpers off the update path, which
@@ -80,7 +85,14 @@ func (m *appModel) startCopy(c pendingCopy) tea.Cmd {
 	m.copySeq++
 	m.copying = true
 	seq, copier := m.copySeq, m.deps.copier
-	return func() tea.Msg { return copyDoneMsg{seq: seq, copy: c, err: copier.Copy(c.text)} }
+	return func() tea.Msg {
+		if c.before != nil {
+			if err := c.before(); err != nil {
+				return copyDoneMsg{seq: seq, copy: c, before: err}
+			}
+		}
+		return copyDoneMsg{seq: seq, copy: c, err: copier.Copy(c.text)}
+	}
 }
 
 // finishCopy reports a result unless a newer copy replaced it or its
@@ -92,6 +104,9 @@ func (m *appModel) finishCopy(msg copyDoneMsg) tea.Cmd {
 	m.copying = false
 	if !msg.copy.current() {
 		return nil
+	}
+	if msg.before != nil {
+		return msg.copy.failed(msg.before)
 	}
 	state, cmd := copyCopied, tea.Cmd(nil)
 	if msg.err != nil {
@@ -114,6 +129,11 @@ func (m *appModel) copySheet() tea.Cmd {
 	sheet := m.sheet
 	m.sheetState = pendingState(m.sheetState)
 	return m.startCopy(pendingCopy{
+		before: m.opening.request.before,
+		failed: func(err error) tea.Cmd {
+			m.sheetState = ""
+			return m.sheetFailed(err, "Nothing was copied")
+		},
 		text:    sheet.Command,
 		current: func() bool { return m.overlay == overlaySheet && m.sheet == sheet },
 		done:    func(state string) { m.sheetState = state },

@@ -100,3 +100,15 @@ func TestPrepareRefusesDashLeadingIDs(t *testing.T) {
 		t.Errorf("clean session must be unaffected: %q %q", p.Command, p.Reason)
 	}
 }
+
+func TestCommandLineQuotesWhatNeedsIt(t *testing.T) {
+	got := continuation.CommandLine("/work/my lamps", []continuation.EnvChange{{Name: "CODEX_HOME", Value: "/data/co dex"}, {Name: "CLAUDE_CONFIG_DIR", Unset: true}},
+		[]string{"claude", "Do the review. Don't stop.", "--add-dir", "/data/r"})
+	want := `cd -- '/work/my lamps' && CODEX_HOME='/data/co dex' env -u CLAUDE_CONFIG_DIR claude 'Do the review. Don'\''t stop.' --add-dir /data/r`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got := continuation.CommandLine("/work", nil, []string{"codex"}); got != "cd -- /work && codex" {
+		t.Errorf("without changes: %s", got)
+	}
+}

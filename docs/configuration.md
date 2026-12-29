@@ -180,6 +180,11 @@ Fork and Clean session create conversations whose ID Trailmark does not
 learn. If you resume one later while it is still open, only the last two
 can tell. Trailmark never claims that a conversation is closed.
 
+A review of past sessions (`b`) opens in the same way, but your
+`agent_options` do not apply to it: an option can skip permission questions
+or continue another conversation, and a review reads old text. The settings
+of the harness itself still apply, such as its model.
+
 ## Memory roots
 
 The Memories view (`m`) reads provider memory stores directly; they are
@@ -390,6 +395,31 @@ ended are deleted after a day, the next time something is opened. Clear
 cache leaves them alone. Do not delete the data directory while an agent
 opened by Trailmark is running: the conversation would no longer count as
 open.
+
+### Reviews
+
+Reviews of past sessions are not in the data directory, but beside it: in
+a folder with `-reviews` added to its name, usually
+`~/.local/share/trailmark-reviews/`. So your findings stay when you delete
+the data directory or clear the cache. Its folders are `0700` and its files
+`0600`.
+
+- `open/` holds one folder for each review that is not finished, with the
+  text of the sessions to read. It is deleted when the review is finished
+  and its agent has ended, or 14 days after its last change.
+- `projects/` holds one folder for each project: a Markdown file for each
+  finished review with the findings and your marks, and what Trailmark
+  needs to know what was read. The name of the folder is a hash, and the
+  findings file names the project. The sheet shows the path of the last one.
+
+To delete the findings of a project, delete its folder in `projects/`. The
+next review of that project then reads everything. To delete all reviews,
+delete the whole `-reviews` folder while no review is running. Excluding a
+project from the index does not delete its reviews.
+
+If the folder would be inside the project, or one of its worktrees, Trailmark
+offers no review, so that session text cannot be committed by accident. Set
+`TRAILMARK_DATA_DIR` to a folder outside it.
 
 ## Missing Claude Code sessions
 

@@ -118,7 +118,7 @@ func TestReviewsAreFinishedInTheirOrder(t *testing.T) {
 			w.write(filepath.Join(folder, "findings.md"), "Status: finished\n## Findings\n"+strings.Repeat("### One\n", i))
 		}
 	}
-	results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now)
+	results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now, nil)
 	if err != nil || len(results) != 5 {
 		t.Fatalf("%d results, %v", len(results), err)
 	}
@@ -253,7 +253,7 @@ func TestWorkAfterTheEndOfAReviewIsNew(t *testing.T) {
 			if err := os.Chtimes(file, at, at); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.store.Finish(context.Background(), w.ix, w.project(dir), filepath.Base(folder), w.now); err != nil {
+			if _, err := w.store.Finish(context.Background(), w.ix, w.project(dir), filepath.Base(folder), w.now, nil); err != nil {
 				t.Fatal(err)
 			}
 			wantParts(t, "what the user typed after the end", w.plan(dir), "review:6-7")
@@ -371,7 +371,7 @@ func TestFinishedFindingsAreNotPruned(t *testing.T) {
 	if err := w.store.Prune(time.Now().Add(1000*time.Hour), nil); err != nil {
 		t.Fatal(err)
 	}
-	if results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now); err != nil || len(results) != 1 {
+	if results, err := w.store.FinishAll(context.Background(), w.ix, w.project(dir), w.now, nil); err != nil || len(results) != 1 {
 		t.Errorf("the findings are lost: %v, %v", results, err)
 	}
 }

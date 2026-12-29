@@ -44,10 +44,7 @@ func (m *appModel) tmuxHeader(w int) string {
 }
 
 func counted(n int, what string) string {
-	if n != 1 {
-		what += "s"
-	}
-	return itoa(n) + " " + what
+	return countOf(n, what, what+"s")
 }
 
 func (m *appModel) tmuxFooter(w int) string {
